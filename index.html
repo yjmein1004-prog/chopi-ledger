@@ -293,10 +293,19 @@
 
   /* ── 관리 ─────────────────────────────── */
   .manage-grid .card.span2{grid-column:auto}
+  .m-group+.m-group{margin-top:6px}
+  .acct-order-hint{margin:-4px 0 4px}
+  .m-group-label{display:flex;align-items:center;gap:8px;padding:8px 0 2px;font-size:12px;font-weight:700;color:var(--quiet);letter-spacing:.02em}
+  .m-group-label::after{content:"";flex:1;height:1px;background:var(--fill)}
   .m-row{display:flex;align-items:center;gap:10px;min-height:58px;padding:6px 0}
   .m-main{flex:1;min-width:0}
   .m-name{font-size:14.5px;font-weight:600;overflow-wrap:anywhere}
   .m-bal{font-size:14.5px;font-weight:700;flex:none}
+  .m-order{display:flex;align-items:center;gap:8px;padding:0 0 6px 44px}
+  .order-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px;min-height:44px;padding:0 13px;border-radius:12px;background:var(--fill);color:var(--text);font-size:13px;font-weight:600;line-height:1;transition:transform 120ms ease-out,opacity 120ms ease-out}
+  .order-btn .tri{font-size:10px;line-height:1;color:var(--quiet)}
+  .order-btn:active:not(:disabled){transform:scale(.96)}
+  .order-btn:disabled{opacity:.32;cursor:default}
   .pay-row{padding:10px 0}
   .pay-info{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
   .pay-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
@@ -399,6 +408,9 @@
     .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
     .manage-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
     .manage-grid .card.span2{grid-column:1/-1}
+    .m-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px}
+    .m-item .m-row{min-width:0}
+    .m-order{padding:0}
     .hero-net{font-size:40px}
     .tx-tools{grid-template-columns:220px minmax(0,1fr)}
     .donut-wrap{flex-direction:row;align-items:center;gap:20px}
@@ -1115,19 +1127,70 @@
   }
 
   /* ══════════════ 관리 ══════════════ */
-  function renderManage(){
-    var bal=computeBalances();
-
-    var acctRows = accounts.length ? accounts.map(function(a){
-      var meta=TYPE_META[a.type]||TYPE_META.bank;
-      var pay = (a.type==='card' && a.payAccountId && acctById(a.payAccountId)) ? ' · 결제 '+esc(acctById(a.payAccountId).name) : '';
-      return '<div class="m-row">'+
+  function groupOfType(t){
+    for(var i=0;i<GROUPS.length;i++) if(GROUPS[i].types.indexOf(t)>=0) return GROUPS[i];
+    return null;
+  }
+  function acctGroupOrder(){
+    var out=[];
+    GROUPS.forEach(function(g){ accounts.forEach(function(a){ if(g.types.indexOf(a.type)>=0) out.push(a); }); });
+    accounts.forEach(function(a){ if(out.indexOf(a)<0) out.push(a); });
+    return out;
+  }
+  function moveAccount(id, dir){
+    var a=acctById(id); if(!a || !dir) return;
+    var g=groupOfType(a.type); if(!g) return;
+    var list=accounts.filter(function(x){ return g.types.indexOf(x.type)>=0; });
+    var i=list.indexOf(a), j=i+dir;
+    if(i<0 || j<0 || j>=list.length) return;
+    var b=list[j];
+    var ia=accounts.indexOf(a), ib=accounts.indexOf(b);
+    accounts[ia]=b;
+    accounts[ib]=a;
+    accounts=acctGroupOrder();
+    save('cl_accounts', accounts);
+    renderAll();
+    toast(a.name+' 순서를 '+(dir<0?'위로':'아래로')+' 옮겼어요');
+    var nb=document.querySelector('.m-order [data-act="move-account"][data-id="'+a.id+'"]'+(dir<0?'[data-dir="-1"]':'[data-dir="1"]'));
+    if(nb && nb.disabled) nb=document.querySelector('.m-order [data-act="move-account"][data-id="'+a.id+'"]'+(dir<0?'[data-dir="1"]':'[data-dir="-1"]'));
+    if(nb && !nb.disabled){ try{ nb.focus({preventScroll:true}); }catch(e){} }
+  }
+  function manageAcctHTML(a, bal, idx, total){
+    var meta=TYPE_META[a.type]||TYPE_META.bank;
+    var pay = (a.type==='card' && a.payAccountId && acctById(a.payAccountId)) ? ' · 결제 '+esc(acctById(a.payAccountId).name) : '';
+    var upDis = idx===0, downDis = idx===total-1;
+    return '<div class="m-item">'+
+      '<div class="m-row">'+
         picHTML(a.type)+
         '<div class="m-main"><div class="m-name">'+esc(a.name)+'</div><div class="cap">'+meta.label+' · 초기 '+won(a.initialBalance||0)+pay+'</div></div>'+
         '<span class="m-bal">'+won(bal[a.id]||0)+'</span>'+
         '<button type="button" class="icon-btn plain" data-act="edit-account" data-id="'+esc(a.id)+'" aria-label="'+esc(a.name)+' 수정">'+gx('pencil')+'</button>'+
-      '</div>';
-    }).join('') : '<p class="cap">계좌가 없어요. 계좌를 추가해 보세요.</p>';
+      '</div>'+
+      '<div class="m-order">'+
+        '<button type="button" class="order-btn" data-act="move-account" data-dir="-1" data-id="'+esc(a.id)+'" aria-label="'+esc(a.name)+' 위로 옮기기"'+(upDis?' disabled':'')+'><span class="tri" aria-hidden="true">▲</span>위로</button>'+
+        '<button type="button" class="order-btn" data-act="move-account" data-dir="1" data-id="'+esc(a.id)+'" aria-label="'+esc(a.name)+' 아래로 옮기기"'+(downDis?' disabled':'')+'><span class="tri" aria-hidden="true">▼</span>아래로</button>'+
+      '</div>'+
+    '</div>';
+  }
+  function renderManage(){
+    var bal=computeBalances();
+
+    var acctRows='';
+    if(accounts.length){
+      var groupDefs=GROUPS.slice(), extraTypes=[];
+      accounts.forEach(function(a){ if(!groupOfType(a.type) && extraTypes.indexOf(a.type)<0) extraTypes.push(a.type); });
+      if(extraTypes.length) groupDefs.push({ key:'other', label:'기타', types:extraTypes });
+      acctRows = groupDefs.map(function(g){
+        var list=accounts.filter(function(a){ return g.types.indexOf(a.type)>=0; });
+        if(!list.length) return '';
+        return '<div class="m-group" role="group" aria-label="'+esc(g.label)+' 계좌">'+
+          '<div class="m-group-label">'+esc(g.label)+'</div>'+
+          list.map(function(a, idx){ return manageAcctHTML(a, bal, idx, list.length); }).join('')+
+        '</div>';
+      }).join('');
+    } else {
+      acctRows = '<p class="cap">계좌가 없어요. 계좌를 추가해 보세요.</p>';
+    }
 
     var cardList=accounts.filter(function(a){ return a.type==='card'; });
     var cardsHTML = cardList.length ? cardList.map(function(c){
@@ -1157,6 +1220,7 @@
     $('#screen-manage').innerHTML='<div class="manage-grid">'+
       '<section class="card span2">'+
         '<div class="card-head"><h2 class="sec-title">계좌 관리</h2><button type="button" class="btn sm" data-act="add-account">'+gx('plus')+' 계좌 추가</button></div>'+
+        '<p class="cap acct-order-hint">같은 종류 안에서 ▲ ▼ 로 통장·카드 순서를 바꿀 수 있어요.</p>'+
         acctRows+
       '</section>'+
       '<section class="card">'+
@@ -2043,6 +2107,7 @@
       case 'open-account': openAccountSheet(t.dataset.id); break;
       case 'adjust-account': openAdjustSheet(t.dataset.id); break;
       case 'edit-account': openAccountForm(t.dataset.id); break;
+      case 'move-account': e.stopPropagation(); moveAccount(t.dataset.id, Number(t.dataset.dir)||0); break;
       case 'add-account': openAccountForm(null); break;
       case 'save-account': saveAccount(); break;
       case 'delete-account': deleteAccount(); break;

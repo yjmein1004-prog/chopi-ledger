@@ -1,7 +1,7 @@
 /* 초피가계부 — 오프라인 캐시 서비스 워커
    index.html이나 아이콘을 고친 뒤에는 아래 CACHE_VERSION을 올려 주세요 (cl-v1 → cl-v2 ...).
    Firebase(Realtime Database) 요청은 절대 캐시하지 않습니다. */
-const CACHE_VERSION = 'cl-v1';
+const CACHE_VERSION = 'cl-v2';
 const CACHE_NAME = 'chopi-ledger-' + CACHE_VERSION;
 
 /* 캐시할 파일: 가계부 본문, 매니페스트, 아이콘 */
