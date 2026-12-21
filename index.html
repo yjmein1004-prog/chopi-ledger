@@ -297,15 +297,21 @@
   .acct-order-hint{margin:-4px 0 4px}
   .m-group-label{display:flex;align-items:center;gap:8px;padding:8px 0 2px;font-size:12px;font-weight:700;color:var(--quiet);letter-spacing:.02em}
   .m-group-label::after{content:"";flex:1;height:1px;background:var(--fill)}
+  .m-item{position:relative;border-radius:14px}
   .m-row{display:flex;align-items:center;gap:10px;min-height:58px;padding:6px 0}
   .m-main{flex:1;min-width:0}
   .m-name{font-size:14.5px;font-weight:600;overflow-wrap:anywhere}
   .m-bal{font-size:14.5px;font-weight:700;flex:none}
-  .m-order{display:flex;align-items:center;gap:8px;padding:0 0 6px 44px}
-  .order-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px;min-height:44px;padding:0 13px;border-radius:12px;background:var(--fill);color:var(--text);font-size:13px;font-weight:600;line-height:1;transition:transform 120ms ease-out,opacity 120ms ease-out}
-  .order-btn .tri{font-size:10px;line-height:1;color:var(--quiet)}
-  .order-btn:active:not(:disabled){transform:scale(.96)}
-  .order-btn:disabled{opacity:.32;cursor:default}
+  .drag-handle{width:44px;height:44px;flex:none;display:inline-flex;align-items:center;justify-content:center;margin:0 -8px 0 -12px;border-radius:12px;color:var(--faint);cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:background 120ms ease-out,color 120ms ease-out,opacity 120ms ease-out}
+  .drag-handle svg{width:18px;height:18px;display:block;pointer-events:none}
+  .drag-handle:active:not(:disabled){background:var(--fill);color:var(--quiet)}
+  .drag-handle.dragging{cursor:grabbing;color:var(--text);background:var(--fill)}
+  .drag-handle:disabled{opacity:.24;cursor:default}
+  body.acct-dragging{-webkit-user-select:none;user-select:none;cursor:grabbing}
+  body.acct-dragging .m-item{transition:transform 170ms cubic-bezier(.2,.8,.2,1)}
+  .m-item.drag-placeholder{background:var(--fill);outline:1.5px dashed var(--faint);outline-offset:-1.5px}
+  .m-item.drag-placeholder>.m-row{visibility:hidden}
+  .m-item.drag-ghost{position:fixed;z-index:200;margin:0;overflow:hidden;background:var(--card);border-radius:16px;box-shadow:0 12px 28px rgb(0 0 0 / .22),0 2px 6px rgb(0 0 0 / .12);opacity:.97;pointer-events:none;transform:scale(1.015);transition:none}
   .pay-row{padding:10px 0}
   .pay-info{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
   .pay-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
@@ -408,9 +414,7 @@
     .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
     .manage-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
     .manage-grid .card.span2{grid-column:1/-1}
-    .m-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px}
     .m-item .m-row{min-width:0}
-    .m-order{padding:0}
     .hero-net{font-size:40px}
     .tx-tools{grid-template-columns:220px minmax(0,1fr)}
     .donut-wrap{flex-direction:row;align-items:center;gap:20px}
@@ -1137,38 +1141,100 @@
     accounts.forEach(function(a){ if(out.indexOf(a)<0) out.push(a); });
     return out;
   }
-  function moveAccount(id, dir){
-    var a=acctById(id); if(!a || !dir) return;
-    var g=groupOfType(a.type); if(!g) return;
-    var list=accounts.filter(function(x){ return g.types.indexOf(x.type)>=0; });
-    var i=list.indexOf(a), j=i+dir;
-    if(i<0 || j<0 || j>=list.length) return;
-    var b=list[j];
-    var ia=accounts.indexOf(a), ib=accounts.indexOf(b);
-    accounts[ia]=b;
-    accounts[ib]=a;
+  var acctDrag=null;
+  function acctDragStart(e, handle){
+    if(acctDrag || handle.disabled) return;
+    if(e.pointerType==='mouse' && e.button!==0) return;
+    if(e.isPrimary===false) return;
+    var item=handle.closest('.m-item'), group=item ? item.closest('.m-group') : null;
+    if(!item || !group) return;
+    var items=Array.prototype.slice.call(group.querySelectorAll('.m-item'));
+    var from=items.indexOf(item);
+    if(items.length<2 || from<0) return;
+    e.preventDefault();
+    var rects=items.map(function(el){ return el.getBoundingClientRect(); });
+    var h=rects[from].height;
+    var ghost=item.cloneNode(true);
+    ghost.classList.add('drag-ghost');
+    ghost.removeAttribute('data-acct-id');
+    ghost.setAttribute('aria-hidden','true');
+    ghost.style.left=rects[from].left+'px';
+    ghost.style.top=rects[from].top+'px';
+    ghost.style.width=rects[from].width+'px';
+    ghost.style.height=h+'px';
+    document.body.appendChild(ghost);
+    item.classList.add('drag-placeholder');
+    document.body.classList.add('acct-dragging');
+    handle.classList.add('dragging');
+    try{ handle.setPointerCapture(e.pointerId); }catch(err){}
+    acctDrag={
+      pointerId:e.pointerId, handle:handle, item:item, id:item.dataset.acctId,
+      ghost:ghost, items:items, from:from, target:from, rects:rects, h:h,
+      centers:rects.map(function(r){ return r.top + r.height/2; }),
+      minTop:rects[0].top, maxTop:rects[items.length-1].bottom - h, startY:e.clientY
+    };
+    acctDragMoveTo(e.clientY);
+  }
+  function acctDragMoveTo(clientY){
+    var d=acctDrag; if(!d) return;
+    var rawTop=d.rects[d.from].top + (clientY - d.startY);
+    var center=rawTop + d.h/2;
+    var target=0;
+    for(var i=0;i<d.items.length;i++){
+      if(i!==d.from && d.centers[i] < center) target++;
+    }
+    d.target=target;
+    var top=Math.max(d.minTop, Math.min(d.maxTop, rawTop));
+    d.ghost.style.top=top+'px';
+    for(var j=0;j<d.items.length;j++){
+      if(j===d.from) continue;
+      var shift=0;
+      if(target>d.from && j>d.from && j<=target) shift=-d.h;
+      else if(target<d.from && j>=target && j<d.from) shift=d.h;
+      d.items[j].style.transform = shift ? 'translateY('+shift+'px)' : '';
+    }
+  }
+  function acctDragEnd(e, cancelled){
+    var d=acctDrag; if(!d) return;
+    if(e && e.pointerId!=null && e.pointerId!==d.pointerId) return;
+    acctDrag=null;
+    try{ d.handle.releasePointerCapture(d.pointerId); }catch(err){}
+    document.body.classList.remove('acct-dragging');
+    d.handle.classList.remove('dragging');
+    if(d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
+    d.items.forEach(function(el){ if(el!==d.item) el.style.transform=''; });
+    d.item.classList.remove('drag-placeholder');
+    if(cancelled || d.target===d.from) return;
+    var dragged=acctById(d.id);
+    if(!dragged){ renderAll(); return; }
+    var g=groupOfType(dragged.type);
+    var types=g ? g.types : [dragged.type];
+    var rest=accounts.filter(function(a){ return a.id!==dragged.id; });
+    var mates=rest.filter(function(a){ return types.indexOf(a.type)>=0; });
+    var pos;
+    if(d.target < mates.length) pos=rest.indexOf(mates[d.target]);
+    else if(mates.length) pos=rest.indexOf(mates[mates.length-1])+1;
+    else pos=rest.length;
+    rest.splice(pos, 0, dragged);
+    accounts=rest;
     accounts=acctGroupOrder();
     save('cl_accounts', accounts);
     renderAll();
-    toast(a.name+' 순서를 '+(dir<0?'위로':'아래로')+' 옮겼어요');
-    var nb=document.querySelector('.m-order [data-act="move-account"][data-id="'+a.id+'"]'+(dir<0?'[data-dir="-1"]':'[data-dir="1"]'));
-    if(nb && nb.disabled) nb=document.querySelector('.m-order [data-act="move-account"][data-id="'+a.id+'"]'+(dir<0?'[data-dir="1"]':'[data-dir="-1"]'));
-    if(nb && !nb.disabled){ try{ nb.focus({preventScroll:true}); }catch(e){} }
+    toast(dragged.name+' 순서를 옮겼어요');
   }
   function manageAcctHTML(a, bal, idx, total){
     var meta=TYPE_META[a.type]||TYPE_META.bank;
     var pay = (a.type==='card' && a.payAccountId && acctById(a.payAccountId)) ? ' · 결제 '+esc(acctById(a.payAccountId).name) : '';
-    var upDis = idx===0, downDis = idx===total-1;
-    return '<div class="m-item">'+
+    var single = total < 2;
+    return '<div class="m-item" data-acct-id="'+esc(a.id)+'">'+
       '<div class="m-row">'+
+        '<button type="button" class="drag-handle" aria-label="'+esc(a.name)+' 순서 옮기기"'+(single?' disabled aria-disabled="true"':'')+'>'+
+          '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>'+
+        '</button>'+
         picHTML(a.type)+
         '<div class="m-main"><div class="m-name">'+esc(a.name)+'</div><div class="cap">'+meta.label+' · 초기 '+won(a.initialBalance||0)+pay+'</div></div>'+
         '<span class="m-bal">'+won(bal[a.id]||0)+'</span>'+
         '<button type="button" class="icon-btn plain" data-act="edit-account" data-id="'+esc(a.id)+'" aria-label="'+esc(a.name)+' 수정">'+gx('pencil')+'</button>'+
-      '</div>'+
-      '<div class="m-order">'+
-        '<button type="button" class="order-btn" data-act="move-account" data-dir="-1" data-id="'+esc(a.id)+'" aria-label="'+esc(a.name)+' 위로 옮기기"'+(upDis?' disabled':'')+'><span class="tri" aria-hidden="true">▲</span>위로</button>'+
-        '<button type="button" class="order-btn" data-act="move-account" data-dir="1" data-id="'+esc(a.id)+'" aria-label="'+esc(a.name)+' 아래로 옮기기"'+(downDis?' disabled':'')+'><span class="tri" aria-hidden="true">▼</span>아래로</button>'+
       '</div>'+
     '</div>';
   }
@@ -1220,7 +1286,7 @@
     $('#screen-manage').innerHTML='<div class="manage-grid">'+
       '<section class="card span2">'+
         '<div class="card-head"><h2 class="sec-title">계좌 관리</h2><button type="button" class="btn sm" data-act="add-account">'+gx('plus')+' 계좌 추가</button></div>'+
-        '<p class="cap acct-order-hint">같은 종류 안에서 ▲ ▼ 로 통장·카드 순서를 바꿀 수 있어요.</p>'+
+        '<p class="cap acct-order-hint">손잡이를 끌어서 통장·카드 순서를 바꿀 수 있어요.</p>'+
         acctRows+
       '</section>'+
       '<section class="card">'+
@@ -2107,7 +2173,6 @@
       case 'open-account': openAccountSheet(t.dataset.id); break;
       case 'adjust-account': openAdjustSheet(t.dataset.id); break;
       case 'edit-account': openAccountForm(t.dataset.id); break;
-      case 'move-account': e.stopPropagation(); moveAccount(t.dataset.id, Number(t.dataset.dir)||0); break;
       case 'add-account': openAccountForm(null); break;
       case 'save-account': saveAccount(); break;
       case 'delete-account': deleteAccount(); break;
@@ -2124,6 +2189,23 @@
       case 'import-backup': { var f=$('#importFile'); if(f) f.click(); break; }
       case 'reset-start': startReset(); break;
     }
+  });
+
+  /* ══════════════ 이벤트: 계좌 순서 드래그(Pointer Events) ══════════════ */
+  document.addEventListener('pointerdown', function(e){
+    var h=e.target && e.target.closest ? e.target.closest('.drag-handle') : null;
+    if(!h) return;
+    acctDragStart(e, h);
+  });
+  document.addEventListener('pointermove', function(e){
+    if(!acctDrag || e.pointerId!==acctDrag.pointerId) return;
+    e.preventDefault();
+    acctDragMoveTo(e.clientY);
+  });
+  document.addEventListener('pointerup', function(e){ acctDragEnd(e, false); });
+  document.addEventListener('pointercancel', function(e){ acctDragEnd(e, true); });
+  document.addEventListener('lostpointercapture', function(e){
+    if(acctDrag && e.pointerId===acctDrag.pointerId) acctDragEnd(e, true);
   });
 
   /* ══════════════ 이벤트: 입력 ══════════════ */
