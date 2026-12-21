@@ -1745,7 +1745,7 @@
   };
   var SYNC_PREFIX = 'chopiledger/';
   var syncActive=false, syncStarting=false, syncDirty=false, syncTimer=null, syncStatus='idle';
-  var fbRoot=null, fbConnRef=null, lastPushAt=0, lastRemoteAt=0;
+  var fbRoot=null, fbConnRef=null, fbConnected=false, lastPushAt=0, lastRemoteAt=0;
   var SYNC_LABEL = { idle:'기기 저장', connecting:'연결 중…', syncing:'동기화 중', synced:'동기화됨', offline:'오프라인 · 기기 저장', error:'오프라인 · 기기 저장' };
 
   function applySyncStatus(){
@@ -1835,6 +1835,7 @@
   }
   function handleRemoteValue(val, allowSeed){
     if(val && typeof val==='object' && val.updatedAt && val.updatedAt === lastPushAt){
+      if(!syncDirty) setSyncStatus('synced');
       return; /* 내가 방금 올린 값의 메아리 */
     }
     if(syncDirty) return; /* 아직 안 올린 내 변경이 더 새롭다 — flush가 올린다 */
@@ -1869,7 +1870,7 @@
     }catch(e){}
   }
   function stopSync(){
-    syncActive=false; syncStarting=false; syncDirty=false;
+    syncActive=false; syncStarting=false; syncDirty=false; fbConnected=false;
     clearTimeout(syncTimer);
     if(fbRoot){ try{ fbRoot.off(); }catch(e){} fbRoot=null; }
     if(fbConnRef){ try{ fbConnRef.off(); }catch(e){} fbConnRef=null; }
@@ -1888,12 +1889,11 @@
           var db = window.firebase.database();
           fbConnRef = db.ref('.info/connected');
           fbConnRef.on('value', function(snap){
-            var on = !!(snap && snap.val());
-            if(!on && syncActive){ setSyncStatus('offline'); }
-            else if(on && syncActive){
-              if(syncDirty){ clearTimeout(syncTimer); syncTimer = setTimeout(flushSync, 80); }
-              else if(syncStatus==='offline' || syncStatus==='connecting') setSyncStatus('synced');
-            }
+            fbConnected = !!(snap && snap.val());
+            if(!syncActive) return;
+            if(!fbConnected){ setSyncStatus('offline'); }
+            else if(syncDirty){ clearTimeout(syncTimer); syncTimer = setTimeout(flushSync, 80); }
+            else if(syncStatus==='offline' || syncStatus==='connecting') setSyncStatus('synced');
           });
           fbRoot = db.ref(SYNC_PREFIX + roomKey);
           fbRoot.on('value', function(snap){
@@ -1904,6 +1904,11 @@
           });
           syncActive = true;
           syncStarting = false;
+          if(navigator.onLine === false) setSyncStatus('offline');
+          else if(fbConnected){
+            if(syncDirty){ clearTimeout(syncTimer); syncTimer = setTimeout(flushSync, 80); }
+            else if(syncStatus === 'connecting') setSyncStatus('synced');
+          }
         }catch(e){
           window.__clSyncError = String(e && e.message || e);
           syncStarting = false;
@@ -2169,7 +2174,11 @@
   renderAll();
   initLock();
 
-  window.addEventListener('online', function(){ if(syncActive) refreshRemote(); });
+  window.addEventListener('online', function(){
+    if(syncActive) refreshRemote();
+    else if(pwaRoom && !syncActive && !syncStarting) startSync(pwaRoom);
+  });
+  window.addEventListener('offline', function(){ if(syncActive || syncStatus==='connecting') setSyncStatus('offline'); });
   document.addEventListener('visibilitychange', function(){
     if(document.hidden) return;
     if(pwaRoom && !syncActive && !syncStarting) startSync(pwaRoom);
