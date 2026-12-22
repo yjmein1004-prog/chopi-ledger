@@ -327,6 +327,16 @@
   .cat-row{display:flex;align-items:center;gap:8px;min-height:48px}
   .cat-name{flex:1;min-width:0;font-size:14.5px;overflow-wrap:anywhere}
   .cat-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:10px}
+  .cat-acts{display:inline-flex;align-items:center;flex:none;margin-right:-6px}
+  .cat-edit-hint{margin:8px 0 0}
+  .field-label{font-size:13px;font-weight:600;color:var(--quiet)}
+  .cat-edit-meta{margin:-2px 0 0}
+  .cat-swatches{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px}
+  .cat-swatch{height:44px;display:flex;align-items:center;justify-content:center;border-radius:12px;transition:background 120ms ease-out}
+  .cat-swatch:active,.cat-swatch.active{background:var(--fill)}
+  .cat-swatch>span{display:block;width:26px;height:26px;border-radius:50%;box-shadow:inset 0 0 0 1px rgb(0 0 0 / .10)}
+  .cat-swatch.active>span{outline:2.5px solid var(--text);outline-offset:2px}
+  .cat-edit-note{margin-top:12px}
   .switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
   .gap-top{margin-top:14px}
 
@@ -834,7 +844,7 @@
   }
   function closeSheet(){
     closeLayer(sheetBackdrop);
-    recordDraft=null; accDraft=null; adjustDraft=null; adjustEdit=null;
+    recordDraft=null; accDraft=null; adjustDraft=null; adjustEdit=null; catDraft=null;
     setTimeout(function(){ if(sheetBackdrop.hidden) sheet.innerHTML=''; }, 200);
   }
   var confirmCb=null;
@@ -1288,7 +1298,10 @@
       return '<div class="cat-row"><span class="cat-dot" style="background:'+esc(c.color||'#8A9099')+'"></span>'+
         '<span class="cat-name">'+esc(c.name)+'</span>'+
         (used?'<span class="cap">'+used+'건</span>':'')+
-        '<button type="button" class="icon-btn plain" data-act="del-cat" data-id="'+esc(c.id)+'" aria-label="'+esc(c.name)+' 삭제">'+gx('trash')+'</button></div>';
+        '<span class="cat-acts">'+
+          '<button type="button" class="icon-btn plain" data-act="edit-cat" data-id="'+esc(c.id)+'" aria-label="'+esc(c.name)+' 수정">'+gx('pencil')+'</button>'+
+          '<button type="button" class="icon-btn plain" data-act="del-cat" data-id="'+esc(c.id)+'" aria-label="'+esc(c.name)+' 삭제">'+gx('trash')+'</button>'+
+        '</span></div>';
     }).join('') : '<p class="cap">카테고리가 없어요.</p>';
 
     $('#screen-manage').innerHTML='<div class="manage-grid">'+
@@ -1307,6 +1320,7 @@
           '<button type="button" class="'+(tab==='expense'?'active':'')+'" data-act="cat-tab" data-tab="expense" role="tab" aria-selected="'+(tab==='expense')+'">지출</button>'+
           '<button type="button" class="'+(tab==='income'?'active':'')+'" data-act="cat-tab" data-tab="income" role="tab" aria-selected="'+(tab==='income')+'">수입</button>'+
         '</div>'+
+        '<p class="cap cat-edit-hint">연필을 눌러 이름과 색상을 바꿀 수 있어요.</p>'+
         '<div class="cat-list">'+catRows+'</div>'+
         '<div class="cat-add">'+
           '<input class="input" id="catNew" type="text" maxlength="16" placeholder="새 카테고리 이름" autocomplete="off" aria-label="새 카테고리 이름" value="'+esc(ui.catNew||'')+'">'+
@@ -1333,7 +1347,7 @@
   }
 
   /* ══════════════ 기록 시트 ══════════════ */
-  var recordDraft=null, accDraft=null, adjustDraft=null, adjustEdit=null;
+  var recordDraft=null, accDraft=null, adjustDraft=null, adjustEdit=null, catDraft=null;
 
   function normalizeRecordDraft(){
     var d=recordDraft;
@@ -1674,6 +1688,21 @@
   }
 
   /* ══════════════ 카테고리 ══════════════ */
+  var CAT_SWATCH_EXTRA = ['#2F8B57','#3E7BC0','#B58A1E']; /* 기본 수입 카테고리 색 */
+  function findCategory(id){
+    var tabs=['expense','income'];
+    for(var i=0;i<tabs.length;i++){
+      var list=cats[tabs[i]]||[];
+      for(var j=0;j<list.length;j++) if(list[j].id===id) return { cat:list[j], tab:tabs[i] };
+    }
+    return null;
+  }
+  function catSwatchList(current){
+    var out=[];
+    PALETTE.concat(CAT_SWATCH_EXTRA).forEach(function(c){ if(out.indexOf(c)<0) out.push(c); });
+    if(current && out.indexOf(current)<0) out.unshift(current);
+    return out;
+  }
   function addCategory(){
     var name=(ui.catNew||'').trim();
     var el=$('#catError');
@@ -1687,11 +1716,51 @@
     renderAll();
     toast('카테고리를 추가했어요');
   }
+  function openCategoryForm(id){
+    var r=findCategory(id); if(!r) return;
+    catDraft={ id:r.cat.id, tab:r.tab, name:r.cat.name||'', color:r.cat.color||'#8A9099' };
+    renderCategoryForm();
+  }
+  function renderCategoryForm(){
+    var d=catDraft; if(!d) return;
+    var used=countCatUse(d.id);
+    var swatches=catSwatchList(d.color);
+    var swHTML=swatches.map(function(col){
+      var on=col===d.color;
+      return '<button type="button" class="cat-swatch'+(on?' active':'')+'" data-act="cat-color" data-color="'+esc(col)+'" aria-label="색상 '+esc(col)+'" aria-pressed="'+(on?'true':'false')+'"><span style="background:'+esc(col)+'"></span></button>';
+    }).join('');
+    showSheet('<div class="sheet-head"><h2 class="sheet-title">카테고리 수정</h2><button type="button" class="icon-btn plain" data-act="close-sheet" aria-label="닫기">'+gx('x')+'</button></div>'+
+      '<p class="cap cat-edit-meta">'+(d.tab==='income'?'수입':'지출')+' 카테고리'+(used?' · 기록 '+used+'건':'')+'</p>'+
+      '<div class="field"><label for="cfName">카테고리 이름</label><input class="input" id="cfName" type="text" maxlength="16" autocomplete="off" placeholder="예: 식비" data-cf="name" value="'+esc(d.name)+'"></div>'+
+      '<div class="field"><span class="field-label">색상</span><div class="cat-swatches" id="catSwatches" role="group" aria-label="카테고리 색상">'+swHTML+'</div></div>'+
+      (used?'<p class="cap cat-edit-note">이름이나 색상을 바꾸면 이 카테고리를 쓴 기록 '+used+'건의 표시와 통계에도 바로 반영돼요.</p>':'')+
+      '<p class="form-error" id="catEditError" role="alert"></p>'+
+      '<div class="sheet-actions"><button type="button" class="btn primary block" data-act="save-cat">저장</button>'+
+      '<button type="button" class="btn ghost-danger block" data-act="del-cat" data-id="'+esc(d.id)+'">이 카테고리 삭제</button></div>');
+  }
+  function saveCategory(){
+    var d=catDraft; if(!d) return;
+    var errEl=$('#catEditError');
+    function err(m){ if(errEl) errEl.textContent=m; }
+    var name=(d.name||'').trim();
+    if(!name) return err('카테고리 이름을 입력해 주세요.');
+    var list=cats[d.tab]||[];
+    if(list.some(function(c){ return c.id!==d.id && String(c.name||'')===name; })) return err('같은 이름의 카테고리가 이미 있어요.');
+    var r=findCategory(d.id);
+    if(!r){ closeSheet(); toast('카테고리를 찾을 수 없어요'); return; }
+    var color=d.color||r.cat.color||'#8A9099';
+    var changed=(name!==(r.cat.name||'')) || (color!==(r.cat.color||''));
+    if(!changed){ closeSheet(); return; }
+    /* 거래 내역은 카테고리 이름이 아니라 id(catId)를 참조하므로,
+       이름·색상만 바꿔 저장하면 내역 목록·검색·통계·기록 시트가 모두 새 값으로 자동 반영된다. */
+    r.cat.name=name;
+    r.cat.color=color;
+    save('cl_cats', cats);
+    closeSheet(); renderAll(); toast('카테고리를 수정했어요');
+  }
   function deleteCategory(id){
-    var tab=ui.catTab;
-    var c=null;
-    (cats[tab]||[]).forEach(function(x){ if(x.id===id) c=x; });
-    if(!c) return;
+    var r=findCategory(id); if(!r) return;
+    var tab=r.tab, c=r.cat;
     var used=countCatUse(id);
     if(used>0){
       showNotice('카테고리를 삭제할 수 없어요', "'"+c.name+"' 카테고리를 쓴 기록이 "+used+"건 있어요. 그 기록들을 먼저 다른 카테고리로 바꿔 주세요.");
@@ -1703,6 +1772,7 @@
       onConfirm:function(){
         cats[tab]=cats[tab].filter(function(x){ return x.id!==id; });
         save('cl_cats', cats);
+        if(catDraft && catDraft.id===id) closeSheet();
         renderAll(); toast('카테고리를 삭제했어요');
       }
     });
@@ -2188,6 +2258,19 @@
       case 'repay': openRepay(t.dataset.id); break;
       case 'cat-tab': ui.catTab=t.dataset.tab; ui.catNew=''; renderManage(); break;
       case 'add-cat': addCategory(); break;
+      case 'edit-cat': openCategoryForm(t.dataset.id); break;
+      case 'save-cat': saveCategory(); break;
+      case 'cat-color': {
+        if(!catDraft) break;
+        catDraft.color=t.dataset.color;
+        var sws=document.querySelectorAll('#catSwatches .cat-swatch');
+        for(var si=0;si<sws.length;si++){
+          var on=sws[si].dataset.color===catDraft.color;
+          sws[si].classList.toggle('active', on);
+          sws[si].setAttribute('aria-pressed', on?'true':'false');
+        }
+        break;
+      }
       case 'del-cat': deleteCategory(t.dataset.id); break;
       case 'pin-digit': pressPin(t.dataset.v); break;
       case 'pin-back': pinBack(); break;
@@ -2222,6 +2305,7 @@
     if(!el || !el.dataset) return;
     if(el.id==='txSearch'){ ui.txQuery=el.value; renderTxList(); return; }
     if(el.id==='catNew'){ ui.catNew=el.value; var ce=$('#catError'); if(ce) ce.textContent=''; return; }
+    if(el.dataset.cf==='name'){ if(catDraft) catDraft.name=el.value; var ce2=$('#catEditError'); if(ce2) ce2.textContent=''; return; }
     if(el.dataset.rf){
       var k=el.dataset.rf;
       if(k==='amount' || k==='fee'){
@@ -2307,6 +2391,7 @@
       return;
     }
     if(e.key==='Enter' && e.target && e.target.id==='catNew'){ e.preventDefault(); addCategory(); }
+    if(e.key==='Enter' && e.target && e.target.id==='cfName'){ e.preventDefault(); saveCategory(); }
   });
 
   // 닫기: 바깥 영역 탭
