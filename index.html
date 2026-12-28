@@ -339,6 +339,23 @@
   .cat-swatch>span{display:block;width:26px;height:26px;border-radius:50%;box-shadow:inset 0 0 0 1px rgb(0 0 0 / .10)}
   .cat-swatch.active>span{outline:2.5px solid var(--text);outline-offset:2px}
   .cat-edit-note{margin-top:12px}
+  /* 계좌 분류 관리 */
+  .accg-hint{margin:-2px 0 4px}
+  .accg-row{display:flex;align-items:center;gap:10px;min-height:56px}
+  .accg-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .accg-name{font-size:14.5px;font-weight:600;overflow-wrap:anywhere}
+  .accg-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+  .kind-badge{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:700;line-height:1;flex:none}
+  .kind-badge.asset{background:rgb(11 122 68 / .12);color:var(--up)}
+  .kind-badge.debt{background:rgb(190 53 41 / .12);color:var(--down)}
+  .seg.seg-2{grid-template-columns:repeat(2,1fr)}
+  .icon-picks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
+  .icon-pick{height:48px;display:flex;align-items:center;justify-content:center;border-radius:12px;color:var(--quiet);transition:background 120ms ease-out,color 120ms ease-out}
+  .icon-pick .glyph{width:22px;height:22px}
+  .icon-pick:active,.icon-pick.active{background:var(--fill);color:var(--text)}
+  .icon-pick.active{box-shadow:inset 0 0 0 1.5px var(--text)}
+  .switch-title{font-size:14.5px;font-weight:600}
+  .switch-row>div{flex:1;min-width:0}
   .switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
   .gap-top{margin-top:14px}
 
@@ -494,6 +511,7 @@
   <symbol id="glyph-type-invest" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16l6-6 4 4 6-7"/><path d="M15 7h5v5"/></symbol>
   <symbol id="glyph-type-card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10.5h18"/><path d="M7 15h3"/></symbol>
   <symbol id="glyph-type-loan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M8 20h8M5 8h14"/><path d="M5 8l-2.5 5a2.5 2.5 0 0 0 5 0z"/><path d="M19 8l-2.5 5a2.5 2.5 0 0 0 5 0z"/></symbol>
+  <symbol id="glyph-type-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 4 5.3 4 8.5s-1.4 6.1-4 8.5c-2.6-2.4-4-5.3-4-8.5s1.4-6.1 4-8.5z"/></symbol>
 </svg>
 
 <aside class="sidebar" aria-label="주 메뉴">
@@ -601,6 +619,7 @@
     { id:'stats', label:'통계', icon:'chart-bar' },
     { id:'manage', label:'관리', icon:'settings' }
   ];
+  /* 예전(고정 분류) 시절의 유형 이름·아이콘·부채 여부 — 옛 데이터 마이그레이션과 알 수 없는 유형의 대체값으로만 쓴다 */
   var TYPE_META = {
     bank:    { label:'입출금',   glyph:'type-bank' },
     savings: { label:'저축',     glyph:'type-savings' },
@@ -609,14 +628,21 @@
     card:    { label:'신용카드', glyph:'type-card' },
     loan:    { label:'대출·부채', glyph:'type-loan' }
   };
-  var GROUPS = [
-    { key:'bank',    label:'입출금',   types:['bank'] },
-    { key:'savings', label:'저축',     types:['savings'] },
-    { key:'cash',    label:'현금',     types:['cash'] },
-    { key:'invest',  label:'투자·주식', types:['invest'] },
-    { key:'debt',    label:'카드·부채', types:['card','loan'] }
-  ];
   var LIAB = { card:true, loan:true };
+
+  /* 계좌의 큰 분류(사용자가 추가·수정·삭제할 수 있는 목록).
+     계좌.cl_accounts[].type 이 분류의 id 를 가리킨다. 기본 id(bank·savings·cash·invest·card·loan)는
+     예전 유형 값과 같아서 기존 계좌·거래가 그대로 이어진다.
+     kind: 'asset'(자산) | 'debt'(부채), icon: glyph 이름, card: 신용카드 결제계좌·대금 상환 기능 사용 */
+  var DEFAULT_ACC_GROUPS = [
+    { id:'bank',    name:'입출금',    kind:'asset', icon:'type-bank' },
+    { id:'savings', name:'저축',      kind:'asset', icon:'type-savings' },
+    { id:'cash',    name:'현금',      kind:'asset', icon:'type-cash' },
+    { id:'invest',  name:'투자·주식', kind:'asset', icon:'type-invest' },
+    { id:'card',    name:'신용카드',  kind:'debt',  icon:'type-card', card:true },
+    { id:'loan',    name:'대출·부채', kind:'debt',  icon:'type-loan' }
+  ];
+  var GROUP_ICON_CHOICES = ['type-bank','type-savings','type-cash','type-invest','type-card','type-loan','type-globe','wallet','receipt'];
   var QUICK = [[10000,'+1만'],[50000,'+5만'],[100000,'+10만'],[1000000,'+100만']];
   var PALETTE = ['#D9643A','#D29A2E','#4E9A6B','#4A7FC1','#7B6AC8','#C75F8F','#3E96A3','#8E8B3C','#B0619A','#8A9099','#5E8F5A','#B5654A'];
   var WEEKDAYS = '일월화수목금토';
@@ -692,7 +718,7 @@
     if(key && key.indexOf('cl_')===0) markLocalChange();
   }
 
-  var accounts=[], cats={expense:[],income:[]}, settings={version:1};
+  var accounts=[], accGroups=[], cats={expense:[],income:[]}, settings={version:1};
   var ui = {
     screen:'home', txMonth:currentYM(), txFilter:'all', txAccount:'all', txQuery:'',
     statsMonth:currentYM(), catTab:'expense', catNew:''
@@ -700,6 +726,7 @@
 
   function initDefaults(){
     if(localStorage.getItem('cl_accounts')==null) save('cl_accounts', JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS)));
+    if(localStorage.getItem('cl_accGroups')==null) save('cl_accGroups', JSON.parse(JSON.stringify(DEFAULT_ACC_GROUPS)));
     if(localStorage.getItem('cl_cats')==null) save('cl_cats', JSON.parse(JSON.stringify(DEFAULT_CATS)));
     if(localStorage.getItem('cl_settings')==null) save('cl_settings', {version:1});
     if(localStorage.getItem('cl_meta')==null) save('cl_meta', {version:1, createdAt:new Date().toISOString()});
@@ -707,6 +734,12 @@
   function loadState(){
     accounts = loadJSON('cl_accounts', []) || [];
     if(!Array.isArray(accounts)) accounts=[];
+    var rawGroups = loadJSON('cl_accGroups', null);
+    accGroups = ensureAccGroups(rawGroups, accounts);
+    /* 옛 데이터(분류 목록 없음)이거나 알 수 없는 유형이 있었으면 기본 분류로 시드해 둔 값을 남긴다 */
+    if(JSON.stringify(rawGroups) !== JSON.stringify(accGroups)){
+      try{ localStorage.setItem('cl_accGroups', JSON.stringify(accGroups)); }catch(e){}
+    }
     var c = loadJSON('cl_cats', null);
     cats = (c && typeof c==='object') ? c : {expense:[],income:[]};
     if(!Array.isArray(cats.expense)) cats.expense=[];
@@ -726,7 +759,57 @@
   }
   function readMonth(ym){ var a=loadJSON('cl_tx_'+ym, []); return Array.isArray(a)?a:[]; }
 
-  function isLiab(a){ return !!(a && LIAB[a.type]); }
+  /* ── 계좌 분류 도우미 ── */
+  function cloneJSON(v){ return JSON.parse(JSON.stringify(v)); }
+  /* 예전 유형 값 하나를 분류 레코드로 바꾼다 (옛 데이터에 분류 목록이 없을 때의 시드) */
+  function legacyGroupFor(type){
+    var m = TYPE_META[type] || TYPE_META.bank;
+    return { id:String(type), name:m.label, kind:LIAB[type]?'debt':'asset', icon:m.glyph, card:(type==='card') };
+  }
+  /* 저장된 분류 목록을 검사·정리한다. 배열이 아니면 null */
+  function sanitizeAccGroups(raw){
+    if(!Array.isArray(raw)) return null;
+    var out=[];
+    raw.forEach(function(g){
+      if(!g || typeof g!=='object') return;
+      var id=String(g.id==null?'':g.id).trim();
+      var name=String(g.name==null?'':g.name).trim();
+      if(!id || !name) return;
+      if(out.some(function(x){ return x.id===id; })) return;
+      var kind = g.kind==='debt' ? 'debt' : 'asset';
+      var icon = (typeof g.icon==='string' && g.icon) ? g.icon : 'type-bank';
+      var rec = { id:id, name:name.slice(0,16), kind:kind, icon:icon };
+      if(kind==='debt' && g.card) rec.card=true;
+      out.push(rec);
+    });
+    return out.length ? out : null;
+  }
+  /* 분류 목록이 없으면 기본 분류로 시드하고, 계좌가 가리키는 유형이 빠져 있으면 그 분류를 덧붙인다.
+     신용카드 기능은 한 분류에만 붙는다. */
+  function ensureAccGroups(list, accountsList){
+    var groups = sanitizeAccGroups(list) || cloneJSON(DEFAULT_ACC_GROUPS);
+    (accountsList || []).forEach(function(a){
+      if(!a || !a.type) return;
+      if(!groups.some(function(g){ return g.id===a.type; })) groups.push(legacyGroupFor(a.type));
+    });
+    var cardSeen=false;
+    groups.forEach(function(g){
+      if(g.card){ if(cardSeen) delete g.card; else cardSeen=true; }
+    });
+    return groups;
+  }
+  function groupOfType(type){
+    for(var i=0;i<accGroups.length;i++) if(accGroups[i].id===type) return accGroups[i];
+    return null;
+  }
+  function groupFor(type){ return groupOfType(type) || legacyGroupFor(type); }
+  function groupName(type){ return groupFor(type).name; }
+  function isLiab(a){ return !!(a && groupFor(a.type).kind==='debt'); }
+  function isLiabType(type){ return groupFor(type).kind==='debt'; }
+  function isCardType(type){ return !!groupFor(type).card; }
+  function isCardAcct(a){ return !!(a && groupFor(a.type).card); }
+  /* 부채 중 신용카드가 아닌 계좌(대출 등) — 수입·지출 계좌 고르기에서 빠진다 */
+  function isPlainDebt(a){ return isLiab(a) && !isCardAcct(a); }
   function acctById(id){ for(var i=0;i<accounts.length;i++) if(accounts[i].id===id) return accounts[i]; return null; }
   function acctName(id){ var a=acctById(id); return a ? a.name : '없는 계좌'; }
   function assetAccounts(){ return accounts.filter(function(a){ return !isLiab(a); }); }
@@ -846,7 +929,7 @@
   }
   function closeSheet(){
     closeLayer(sheetBackdrop);
-    recordDraft=null; accDraft=null; adjustDraft=null; adjustEdit=null; catDraft=null;
+    recordDraft=null; accDraft=null; adjustDraft=null; adjustEdit=null; catDraft=null; groupDraft=null;
     setTimeout(function(){ if(sheetBackdrop.hidden) sheet.innerHTML=''; }, 200);
   }
   var confirmCb=null;
@@ -893,16 +976,15 @@
 
   /* ══════════════ 홈(자산) ══════════════ */
   function picHTML(type){
-    var meta=TYPE_META[type]||TYPE_META.bank;
-    return '<span class="acct-pic">'+gx(meta.glyph)+'</span>';
+    var g=groupFor(type);
+    return '<span class="acct-pic">'+gx(g.icon)+'</span>';
   }
   function heroNetHTML(v){
     return (v<0?'-':'')+nf.format(Math.abs(Math.round(v)))+'<span class="unit">원</span>';
   }
   function acctRowHTML(a, bal){
-    var meta=TYPE_META[a.type]||TYPE_META.bank;
-    var sub=meta.label;
-    if(a.type==='card' && a.payAccountId && acctById(a.payAccountId)) sub += ' · 결제 '+acctById(a.payAccountId).name;
+    var sub=groupName(a.type);
+    if(isCardAcct(a) && a.payAccountId && acctById(a.payAccountId)) sub += ' · 결제 '+acctById(a.payAccountId).name;
     var debtCls = isLiab(a) && bal>0 ? ' debt' : '';
     return '<button type="button" class="acct-row" data-act="open-account" data-id="'+esc(a.id)+'">'+
       picHTML(a.type)+
@@ -937,13 +1019,13 @@
     '</div>';
 
     var groupsHTML='';
-    GROUPS.forEach(function(g){
-      var list=accounts.filter(function(a){ return g.types.indexOf(a.type)>=0; });
+    accGroups.forEach(function(g){
+      var list=accounts.filter(function(a){ return a.type===g.id; });
       if(!list.length) return;
       var sum=0;
       list.forEach(function(a){ sum += Number(bal[a.id])||0; });
-      groupsHTML += '<section class="card acct-group" aria-label="'+g.label+' 계좌">'+
-        '<div class="card-head"><h2 class="sec-title">'+g.label+'</h2><span class="cap">합계 '+won(sum)+'</span></div>'+
+      groupsHTML += '<section class="card acct-group" aria-label="'+esc(g.name)+' 계좌">'+
+        '<div class="card-head"><h2 class="sec-title">'+esc(g.name)+'</h2><span class="cap">합계 '+won(sum)+'</span></div>'+
         list.map(function(a){ return acctRowHTML(a, Number(bal[a.id])||0); }).join('')+
       '</section>';
     });
@@ -1151,13 +1233,9 @@
   }
 
   /* ══════════════ 관리 ══════════════ */
-  function groupOfType(t){
-    for(var i=0;i<GROUPS.length;i++) if(GROUPS[i].types.indexOf(t)>=0) return GROUPS[i];
-    return null;
-  }
   function acctGroupOrder(){
     var out=[];
-    GROUPS.forEach(function(g){ accounts.forEach(function(a){ if(g.types.indexOf(a.type)>=0) out.push(a); }); });
+    accGroups.forEach(function(g){ accounts.forEach(function(a){ if(a.type===g.id) out.push(a); }); });
     accounts.forEach(function(a){ if(out.indexOf(a)<0) out.push(a); });
     return out;
   }
@@ -1227,10 +1305,8 @@
     if(cancelled || d.target===d.from) return;
     var dragged=acctById(d.id);
     if(!dragged){ renderAll(); return; }
-    var g=groupOfType(dragged.type);
-    var types=g ? g.types : [dragged.type];
     var rest=accounts.filter(function(a){ return a.id!==dragged.id; });
-    var mates=rest.filter(function(a){ return types.indexOf(a.type)>=0; });
+    var mates=rest.filter(function(a){ return a.type===dragged.type; });
     var pos;
     if(d.target < mates.length) pos=rest.indexOf(mates[d.target]);
     else if(mates.length) pos=rest.indexOf(mates[mates.length-1])+1;
@@ -1243,8 +1319,7 @@
     toast(dragged.name+' 순서를 옮겼어요');
   }
   function manageAcctHTML(a, bal, idx, total){
-    var meta=TYPE_META[a.type]||TYPE_META.bank;
-    var pay = (a.type==='card' && a.payAccountId && acctById(a.payAccountId)) ? ' · 결제 '+esc(acctById(a.payAccountId).name) : '';
+    var pay = (isCardAcct(a) && a.payAccountId && acctById(a.payAccountId)) ? ' · 결제 '+esc(acctById(a.payAccountId).name) : '';
     var single = total < 2;
     return '<div class="m-item" data-acct-id="'+esc(a.id)+'">'+
       '<div class="m-row">'+
@@ -1252,7 +1327,7 @@
           '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>'+
         '</button>'+
         picHTML(a.type)+
-        '<div class="m-main"><div class="m-name">'+esc(a.name)+'</div><div class="cap">'+meta.label+' · 초기 '+won(a.initialBalance||0)+pay+'</div></div>'+
+        '<div class="m-main"><div class="m-name">'+esc(a.name)+'</div><div class="cap">'+esc(groupName(a.type))+' · 초기 '+won(a.initialBalance||0)+pay+'</div></div>'+
         '<span class="m-bal">'+won(bal[a.id]||0)+'</span>'+
         '<button type="button" class="icon-btn plain" data-act="edit-account" data-id="'+esc(a.id)+'" aria-label="'+esc(a.name)+' 수정">'+gx('pencil')+'</button>'+
       '</div>'+
@@ -1263,14 +1338,13 @@
 
     var acctRows='';
     if(accounts.length){
-      var groupDefs=GROUPS.slice(), extraTypes=[];
-      accounts.forEach(function(a){ if(!groupOfType(a.type) && extraTypes.indexOf(a.type)<0) extraTypes.push(a.type); });
-      if(extraTypes.length) groupDefs.push({ key:'other', label:'기타', types:extraTypes });
+      var groupDefs=accGroups.slice();
+      accounts.forEach(function(a){ if(!groupDefs.some(function(g){ return g.id===a.type; })) groupDefs.push(groupFor(a.type)); });
       acctRows = groupDefs.map(function(g){
-        var list=accounts.filter(function(a){ return g.types.indexOf(a.type)>=0; });
+        var list=accounts.filter(function(a){ return a.type===g.id; });
         if(!list.length) return '';
-        return '<div class="m-group" role="group" aria-label="'+esc(g.label)+' 계좌">'+
-          '<div class="m-group-label">'+esc(g.label)+'</div>'+
+        return '<div class="m-group" role="group" aria-label="'+esc(g.name)+' 계좌">'+
+          '<div class="m-group-label">'+esc(g.name)+'</div>'+
           list.map(function(a, idx){ return manageAcctHTML(a, bal, idx, list.length); }).join('')+
         '</div>';
       }).join('');
@@ -1278,7 +1352,7 @@
       acctRows = '<p class="cap">계좌가 없어요. 계좌를 추가해 보세요.</p>';
     }
 
-    var cardList=accounts.filter(function(a){ return a.type==='card'; });
+    var cardList=accounts.filter(function(a){ return isCardAcct(a); });
     var cardsHTML = cardList.length ? cardList.map(function(c){
       var debt=Number(bal[c.id])||0;
       var payOpts='<option value="">연결 안 함</option>'+assetAccounts().map(function(a){
@@ -1292,6 +1366,18 @@
         '</div>'+
       '</div>';
     }).join('') : '<p class="cap">신용카드 계좌를 추가하면 결제계좌를 연결하고 대금 상환을 기록할 수 있어요.</p>';
+
+    var accgRows = accGroups.map(function(g){
+      var cnt = accounts.filter(function(a){ return a.type===g.id; }).length;
+      return '<div class="accg-row" data-gid="'+esc(g.id)+'">'+
+        '<span class="acct-pic">'+gx(g.icon)+'</span>'+
+        '<span class="accg-main"><span class="accg-name">'+esc(g.name)+'</span>'+
+          '<span class="accg-meta"><span class="kind-badge '+g.kind+'">'+(g.kind==='debt'?'부채':'자산')+'</span>'+
+            '<span class="cap">'+(cnt?'계좌 '+cnt+'개':'계좌 없음')+(g.card?' · 신용카드 기능':'')+'</span></span>'+
+        '</span>'+
+        '<button type="button" class="icon-btn plain" data-act="edit-accgroup" data-id="'+esc(g.id)+'" aria-label="'+esc(g.name)+' 분류 수정">'+gx('pencil')+'</button>'+
+      '</div>';
+    }).join('');
 
     var tab=ui.catTab;
     var catList=(cats[tab]||[]);
@@ -1311,6 +1397,11 @@
         '<div class="card-head"><h2 class="sec-title">계좌 관리</h2><button type="button" class="btn sm" data-act="add-account">'+gx('plus')+' 계좌 추가</button></div>'+
         '<p class="cap acct-order-hint">손잡이를 끌어서 순서를, 연필을 눌러 이름·분류를 바꿀 수 있어요.</p>'+
         acctRows+
+      '</section>'+
+      '<section class="card" aria-label="계좌 분류 관리">'+
+        '<div class="card-head"><h2 class="sec-title">계좌 분류</h2><button type="button" class="btn sm" data-act="add-accgroup">'+gx('plus')+' 분류 추가</button></div>'+
+        '<p class="cap accg-hint">입출금·저축처럼 계좌를 묶는 큰 분류예요. 연필을 눌러 이름·자산/부채·아이콘을 바꿀 수 있어요.</p>'+
+        '<div class="accg-list">'+accgRows+'</div>'+
       '</section>'+
       '<section class="card">'+
         '<div class="card-head"><h2 class="sec-title">카드 결제계좌</h2></div>'+
@@ -1349,12 +1440,16 @@
   }
 
   /* ══════════════ 기록 시트 ══════════════ */
-  var recordDraft=null, accDraft=null, adjustDraft=null, adjustEdit=null, catDraft=null;
+  var recordDraft=null, accDraft=null, adjustDraft=null, adjustEdit=null, catDraft=null, groupDraft=null;
 
+  function recordAccountOptions(tab){
+    /* 수입은 자산 계좌에서만, 지출은 자산 + 신용카드(부채가 늘어나는 카드) 계좌에서 고른다. 대출 같은 일반 부채는 빠진다. */
+    return tab==='income' ? assetAccounts() : accounts.filter(function(a){ return !isPlainDebt(a); });
+  }
   function normalizeRecordDraft(){
     var d=recordDraft;
     if(d.tab==='income' || d.tab==='expense'){
-      var opts = d.tab==='income' ? assetAccounts() : accounts.filter(function(a){ return a.type!=='loan'; });
+      var opts = recordAccountOptions(d.tab);
       if(!opts.some(function(a){ return a.id===d.accountId; })) d.accountId = opts.length ? opts[0].id : '';
       var cl = cats[d.tab] || [];
       if(!cl.some(function(c){ return c.id===d.catId; })) d.catId = cl.length ? cl[0].id : '';
@@ -1379,16 +1474,16 @@
       '<div class="quick-row">'+QUICK.map(function(q){ return '<button type="button" class="chip" data-act="quick-add" data-v="'+q[0]+'">'+q[1]+'</button>'; }).join('')+'</div></div>');
 
     if(d.tab==='income' || d.tab==='expense'){
-      var opts = d.tab==='income' ? assetAccounts() : accounts.filter(function(a){ return a.type!=='loan'; });
+      var opts = recordAccountOptions(d.tab);
       var acctLabel = d.tab==='income' ? '입금 계좌' : '출금 계좌';
       if(!opts.length){
         parts.push('<p class="form-error">계좌가 없어요. 관리 탭에서 계좌를 먼저 추가해 주세요.</p>');
       } else {
         parts.push('<div class="field"><label for="rfAcct">'+acctLabel+'</label>'+
           '<select class="select" id="rfAcct" data-rf="accountId">'+opts.map(function(a){
-            return '<option value="'+esc(a.id)+'"'+(a.id===d.accountId?' selected':'')+'>'+esc(a.name)+(a.type==='card'?' (신용카드)':'')+'</option>';
+            return '<option value="'+esc(a.id)+'"'+(a.id===d.accountId?' selected':'')+'>'+esc(a.name)+(isCardAcct(a)?' ('+esc(groupName(a.type))+')':'')+'</option>';
           }).join('')+'</select>'+
-          (d.tab==='expense' && accounts.some(function(a){ return a.type==='card'; }) ? '<p class="cap">신용카드를 고르면 카드 부채가 늘어나요.</p>' : '')+
+          (d.tab==='expense' && accounts.some(function(a){ return isCardAcct(a); }) ? '<p class="cap">신용카드를 고르면 카드 부채가 늘어나요.</p>' : '')+
         '</div>');
       }
       var cl=cats[d.tab]||[];
@@ -1410,7 +1505,7 @@
       }
       parts.push('<div class="field"><label for="rfTo">입금 계좌</label>'+
         '<select class="select" id="rfTo" data-rf="toId">'+accounts.map(function(a){
-          var tag = a.type==='card' ? ' (카드 대금)' : a.type==='loan' ? ' (대출 상환)' : '';
+          var tag = isCardAcct(a) ? ' (카드 대금)' : a.type==='loan' ? ' (대출 상환)' : isPlainDebt(a) ? ' ('+groupName(a.type)+' 상환)' : '';
           return '<option value="'+esc(a.id)+'"'+(a.id===d.toId?' selected':'')+(a.id===d.fromId?' disabled':'')+'>'+esc(a.name)+tag+'</option>';
         }).join('')+'</select>'+
         '<p class="cap">이체는 수입·지출 합계에 넣지 않아요. 카드·대출을 고르면 상환으로 처리돼요.</p></div>');
@@ -1555,17 +1650,16 @@
       for(var j=0;j<list.length;j++) if(txTouches(list[j], id)) txs.push({ tx:list[j], month:months[i] });
     }
     txs.sort(function(x,y){ return sortTxDesc(x.tx, y.tx); });
-    var meta=TYPE_META[a.type]||TYPE_META.bank;
-    var html='<div class="sheet-head"><div class="sheet-title-row"><h2 class="sheet-title">'+esc(a.name)+'</h2><span class="cap">'+meta.label+'</span></div>'+
+    var html='<div class="sheet-head"><div class="sheet-title-row"><h2 class="sheet-title">'+esc(a.name)+'</h2><span class="cap">'+esc(groupName(a.type))+'</span></div>'+
       '<button type="button" class="icon-btn plain" data-act="close-sheet" aria-label="닫기">'+gx('x')+'</button></div>'+
       '<div class="acct-detail-top"><div class="cap">'+(isLiab(a)?'남은 금액 (부채)':'현재 잔액')+'</div>'+
       '<div class="acct-detail-bal">'+won(bal)+'</div>'+
       '<div class="btn-row">'+
         '<button type="button" class="btn sm" data-act="adjust-account" data-id="'+esc(a.id)+'">잔액 조정</button>'+
         '<button type="button" class="btn sm" data-act="edit-account" data-id="'+esc(a.id)+'">계좌 수정</button>'+
-        (a.type==='card' && a.payAccountId && acctById(a.payAccountId) && bal>0 ? '<button type="button" class="btn sm" data-act="repay" data-id="'+esc(a.id)+'">대금 상환</button>' : '')+
+        (isCardAcct(a) && a.payAccountId && acctById(a.payAccountId) && bal>0 ? '<button type="button" class="btn sm" data-act="repay" data-id="'+esc(a.id)+'">대금 상환</button>' : '')+
       '</div>'+
-      (a.type==='card' ? '<p class="cap" style="margin-top:8px">'+(a.payAccountId && acctById(a.payAccountId) ? '결제계좌: '+esc(acctById(a.payAccountId).name) : '결제계좌가 연결되지 않았어요. 관리 탭에서 연결할 수 있어요.')+'</p>' : '')+
+      (isCardAcct(a) ? '<p class="cap" style="margin-top:8px">'+(a.payAccountId && acctById(a.payAccountId) ? '결제계좌: '+esc(acctById(a.payAccountId).name) : '결제계좌가 연결되지 않았어요. 관리 탭에서 연결할 수 있어요.')+'</p>' : '')+
       '</div>'+
       '<h3 class="sub-title">이 계좌의 내역 <span class="cap">'+txs.length+'건</span></h3>'+
       (txs.length ? '<div class="tx-flat">'+txs.map(function(x){ return txRowHTML(x.tx,{month:x.month, withDate:true}); }).join('')+'</div>'
@@ -1576,8 +1670,9 @@
   function openAccountForm(id){
     var a=id ? acctById(id) : null;
     if(id && !a) return;
+    var defType=(accGroups[0]||DEFAULT_ACC_GROUPS[0]).id;
     accDraft = a ? { id:a.id, name:a.name, type:a.type, origType:a.type, initialRaw:Number(a.initialBalance)||0, payAccountId:a.payAccountId||'' }
-                 : { id:null, name:'', type:'bank', origType:'bank', initialRaw:0, payAccountId:'' };
+                 : { id:null, name:'', type:defType, origType:defType, initialRaw:0, payAccountId:'' };
     renderAccountForm();
   }
   /* 받침 유무에 맞춰 ‘저축’으로 / ‘신용카드’로 */
@@ -1589,16 +1684,16 @@
   /* 계좌 수정 시 유형(분류)을 바꾸면 무엇이 달라지는지 짧게 안내 */
   function accTypeNoteHTML(){
     var d=accDraft; if(!d || !d.id) return '';
-    var from=TYPE_META[d.origType]||TYPE_META.bank, to=TYPE_META[d.type]||TYPE_META.bank;
+    var from=groupFor(d.origType), to=groupFor(d.type);
     if(d.origType===d.type){
       return '<p class="cap acc-type-note" id="accTypeNote">분류를 바꾸면 계좌가 그 묶음으로 옮겨지고, 거래 내역은 그대로 남아요.</p>';
     }
-    var wasLiab=!!LIAB[d.origType], nowLiab=!!LIAB[d.type];
-    var lines=['‘'+esc(from.label)+'’ → '+withJosa(to.label, true)+' 바꿔요.'];
+    var wasLiab=from.kind==='debt', nowLiab=to.kind==='debt';
+    var lines=['‘'+esc(from.name)+'’ → '+withJosa(to.name, true)+' 바꿔요.'];
     if(wasLiab!==nowLiab){
       lines.push(nowLiab ? '자산이 부채로 계산돼 지금 잔액이 부채로 잡히고, 총자산·부채·순자산이 다시 계산돼요.' : '부채가 자산으로 계산돼 지금 금액이 자산으로 잡히고, 총자산·부채·순자산이 다시 계산돼요.');
     }
-    if(d.origType==='card') lines.push('신용카드 결제계좌 연결은 해제돼요.');
+    if(from.card) lines.push('신용카드 결제계좌 연결은 해제돼요.');
     if(nowLiab){
       var linked=accounts.filter(function(o){ return o.id!==d.id && o.payAccountId===d.id; });
       if(linked.length) lines.push('‘'+esc(linked[0].name)+'’의 결제계좌 연결도 해제돼요.');
@@ -1608,18 +1703,20 @@
   function renderAccountForm(){
     var d=accDraft; if(!d) return;
     var isEdit=!!d.id;
-    var typeOpts=Object.keys(TYPE_META).map(function(k){
-      return '<option value="'+k+'"'+(k===d.type?' selected':'')+'>'+TYPE_META[k].label+'</option>';
+    var groupOpts=accGroups.slice();
+    if(!groupOpts.some(function(g){ return g.id===d.type; })) groupOpts.push(groupFor(d.type));
+    var typeOpts=groupOpts.map(function(g){
+      return '<option value="'+esc(g.id)+'"'+(g.id===d.type?' selected':'')+'>'+esc(g.name)+'</option>';
     }).join('');
     var payOpts=assetAccounts().filter(function(a){ return a.id!==d.id; });
     if(d.payAccountId && !payOpts.some(function(a){ return a.id===d.payAccountId; })) d.payAccountId='';
     var html='<div class="sheet-head"><h2 class="sheet-title">'+(isEdit?'계좌 수정':'계좌 추가')+'</h2><button type="button" class="icon-btn plain" data-act="close-sheet" aria-label="닫기">'+gx('x')+'</button></div>'+
       '<div class="field"><label for="afName">계좌 이름</label><input class="input" id="afName" type="text" maxlength="20" autocomplete="off" placeholder="예: 주거래 통장" data-af="name" value="'+esc(d.name)+'"></div>'+
       '<div class="field"><label for="afType">유형</label><select class="select" id="afType" data-af="type">'+typeOpts+'</select>'+accTypeNoteHTML()+'</div>'+
-      '<div class="field"><label for="afInit">'+(isLiab({type:d.type})?'현재 부채 (초기값)':'초기 잔액')+'</label>'+
+      '<div class="field"><label for="afInit">'+(isLiabType(d.type)?'현재 부채 (초기값)':'초기 잔액')+'</label>'+
       '<input class="input" id="afInit" type="text" inputmode="numeric" autocomplete="off" data-af="initial" value="'+(d.initialRaw?nf.format(d.initialRaw):'0')+'">'+
       '<p class="cap">여기에 적은 값에서 거래가 더해지거나 빠져요.</p></div>';
-    if(d.type==='card'){
+    if(isCardType(d.type)){
       html += '<div class="field"><label for="afPay">결제계좌</label><select class="select" id="afPay" data-af="payAccountId"><option value="">연결 안 함</option>'+
         payOpts.map(function(a){ return '<option value="'+esc(a.id)+'"'+(a.id===d.payAccountId?' selected':'')+'>'+esc(a.name)+'</option>'; }).join('')+
         '</select></div>';
@@ -1643,7 +1740,7 @@
       var prevType=a.type;
       var typeChanged=prevType!==d.type;
       a.name=name; a.type=d.type; a.initialBalance=initial;
-      if(d.type==='card' && d.payAccountId) a.payAccountId=d.payAccountId; else delete a.payAccountId;
+      if(isCardType(d.type) && d.payAccountId) a.payAccountId=d.payAccountId; else delete a.payAccountId;
       /* 이 계좌를 결제계좌로 쓰던 카드는 자산 계좌만 가리킬 수 있으므로, 부채·카드로 바뀌면 연결을 푼다 */
       if(typeChanged && isLiab(a)){
         accounts.forEach(function(o){ if(o.id!==a.id && o.payAccountId===a.id) delete o.payAccountId; });
@@ -1652,10 +1749,10 @@
       if(typeChanged) accounts=acctGroupOrder();
       save('cl_accounts', accounts);
       closeSheet(); renderAll();
-      toast(typeChanged ? '분류를 '+withJosa((TYPE_META[d.type]||{}).label||d.type, true)+' 바꿨어요' : '계좌를 수정했어요');
+      toast(typeChanged ? '분류를 '+withJosa(groupName(d.type), true)+' 바꿨어요' : '계좌를 수정했어요');
     } else {
       var acc={ id:newId('acc_'), name:name, type:d.type, initialBalance:initial };
-      if(d.type==='card' && d.payAccountId) acc.payAccountId=d.payAccountId;
+      if(isCardType(d.type) && d.payAccountId) acc.payAccountId=d.payAccountId;
       accounts.push(acc); save('cl_accounts', accounts);
       closeSheet(); renderAll(); toast('계좌를 추가했어요');
     }
@@ -1719,7 +1816,7 @@
   /* ══════════════ 카드 대금 상환 ══════════════ */
   function openRepay(cardId){
     var c=acctById(cardId);
-    if(!c || c.type!=='card') return;
+    if(!c || !isCardAcct(c)) return;
     var debt=Number(computeBalances()[cardId])||0;
     if(debt<=0){ showNotice('상환할 금액이 없어요', '이 카드에 남은 부채가 없어요.'); return; }
     var payId=(c.payAccountId && acctById(c.payAccountId)) ? c.payAccountId : ((assetAccounts()[0]||{}).id||'');
@@ -1813,6 +1910,173 @@
         save('cl_cats', cats);
         if(catDraft && catDraft.id===id) closeSheet();
         renderAll(); toast('카테고리를 삭제했어요');
+      }
+    });
+  }
+
+  /* ══════════════ 계좌 분류(큰 카테고리) 추가·수정·삭제 ══════════════ */
+  function groupAccountCount(gid){ return accounts.filter(function(a){ return a.type===gid; }).length; }
+  /* 자산 분류 → 부채 분류 순으로 안정하게 정렬한다(같은 성격끼리는 순서 유지) */
+  function sortAccGroupsByKind(){
+    var a=[], d=[];
+    accGroups.forEach(function(g){ (g.kind==='debt'?d:a).push(g); });
+    accGroups=a.concat(d);
+  }
+  function openAccGroupForm(id){
+    if(id){
+      var g=groupOfType(id); if(!g) return;
+      groupDraft={ id:g.id, name:g.name, kind:g.kind, icon:g.icon, card:!!g.card, origName:g.name, origKind:g.kind, origIcon:g.icon, origCard:!!g.card };
+    } else {
+      groupDraft={ id:null, name:'', kind:'asset', icon:'type-bank', card:false };
+    }
+    renderAccGroupForm();
+  }
+  /* 분류 수정/추가 시트의 안내문 */
+  function accGroupNoteHTML(){
+    var d=groupDraft; if(!d) return '';
+    if(!d.id){
+      var nl=[d.kind==='debt' ? '부채 분류로 추가해요. 이 분류의 계좌는 부채 합계에 잡혀요.' : '자산 분류로 추가해요. 이 분류의 계좌는 총자산에 잡혀요.'];
+      if(d.kind==='debt' && d.card){
+        var oc=accGroups.filter(function(g){ return g.card; })[0];
+        if(oc) nl.push('저장하면 ‘'+esc(oc.name)+'’ 분류의 신용카드 기능은 해제돼요.');
+      }
+      nl.push('추가한 분류는 계좌 추가·수정 시트의 유형 목록과 자산 화면에 바로 나타나요.');
+      return '<p class="cap acc-type-note" id="accgNote">'+nl.join(' ')+'</p>';
+    }
+    var cnt=groupAccountCount(d.id);
+    if(!cnt && d.kind===d.origKind && !d.card && !d.origCard){
+      return '<p class="cap acc-type-note" id="accgNote">아직 이 분류에 든 계좌가 없어요. 이름·성격·아이콘을 자유롭게 바꿔 보세요.</p>';
+    }
+    var lines=[];
+    if(d.name!==d.origName) lines.push(cnt ? '이름을 바꾸면 계좌 목록·자산 화면·기록 시트에 바로 반영돼요.' : '이름을 바꿔요.');
+    if(d.kind!==d.origKind){
+      if(cnt) lines.push(d.kind==='debt' ? '자산이 부채로 계산돼 계좌 '+cnt+'개의 지금 금액이 부채로 잡히고, 총자산·부채·순자산이 다시 계산돼요.' : '부채가 자산으로 계산돼 계좌 '+cnt+'개의 지금 금액이 자산으로 잡히고, 총자산·부채·순자산이 다시 계산돼요.');
+      else lines.push(d.kind==='debt' ? '부채 분류로 바꿔요. 앞으로 추가하는 계좌는 부채로 계산돼요.' : '자산 분류로 바꿔요. 앞으로 추가하는 계좌는 자산으로 계산돼요.');
+    }
+    var cardNow=(d.kind==='debt' && !!d.card);
+    if(d.origCard && !cardNow) lines.push(cnt ? '신용카드 결제계좌 연결은 해제돼요.' : '신용카드 기능을 빼요.');
+    if(cardNow && !d.origCard){
+      var otherCard=accGroups.filter(function(g){ return g.id!==d.id && g.card; })[0];
+      lines.push(otherCard ? '저장하면 ‘'+esc(otherCard.name)+'’ 분류의 신용카드 기능은 해제돼요.' : '저장하면 이 분류의 계좌를 결제계좌 연결·대금 상환에 쓸 수 있어요.');
+    }
+    if(!lines.length) return '<p class="cap acc-type-note" id="accgNote">이름·성격·아이콘을 바꿔도 계좌와 거래 내역은 그대로 남아요.</p>';
+    var warn=(d.kind!==d.origKind);
+    return '<p class="acc-type-note'+(warn?' warn':'')+'" id="accgNote" role="status">'+lines.join(' ')+'</p>';
+  }
+  function renderAccGroupForm(){
+    var d=groupDraft; if(!d) return;
+    var isEdit=!!d.id;
+    var cnt=isEdit?groupAccountCount(d.id):0;
+    var icons=GROUP_ICON_CHOICES.indexOf(d.icon)>=0 ? GROUP_ICON_CHOICES : [d.icon].concat(GROUP_ICON_CHOICES);
+    var icHTML=icons.map(function(ic){
+      var on=ic===d.icon;
+      return '<button type="button" class="icon-pick'+(on?' active':'')+'" data-act="accg-icon" data-icon="'+esc(ic)+'" aria-label="아이콘 선택" aria-pressed="'+(on?'true':'false')+'">'+gx(ic)+'</button>';
+    }).join('');
+    var cardOn=(d.kind==='debt' && !!d.card);
+    var html='<div class="sheet-head"><h2 class="sheet-title">'+(isEdit?'분류 수정':'분류 추가')+'</h2><button type="button" class="icon-btn plain" data-act="close-sheet" aria-label="닫기">'+gx('x')+'</button></div>'+
+      (isEdit?'<p class="cap cat-edit-meta">'+(d.kind==='debt'?'부채':'자산')+' 분류'+(cnt?' · 계좌 '+cnt+'개':'')+'</p>':'')+
+      '<div class="field"><label for="agName">분류 이름</label><input class="input" id="agName" type="text" maxlength="12" autocomplete="off" placeholder="예: 외화" data-accg="name" value="'+esc(d.name)+'"></div>'+
+      '<div class="field"><span class="field-label">성격</span>'+
+        '<div class="seg seg-2" id="accgKind" role="tablist" aria-label="분류 성격">'+
+          '<button type="button" role="tab" data-act="accg-kind" data-kind="asset" class="'+(d.kind==='asset'?'active':'')+'" aria-selected="'+(d.kind==='asset'?'true':'false')+'">자산</button>'+
+          '<button type="button" role="tab" data-act="accg-kind" data-kind="debt" class="'+(d.kind==='debt'?'active':'')+'" aria-selected="'+(d.kind==='debt'?'true':'false')+'">부채</button>'+
+        '</div>'+
+        '<p class="cap">자산은 총자산에, 부채는 부채 합계에 들어가요. 순자산은 총자산에서 부채를 뺀 값이에요.</p>'+
+      '</div>'+
+      '<div class="field"><span class="field-label">아이콘</span><div class="icon-picks" id="accgIcons" role="group" aria-label="분류 아이콘">'+icHTML+'</div></div>'+
+      (d.kind==='debt'?'<div class="field"><div class="switch-row"><div><div class="switch-title">신용카드로 쓰기</div><p class="cap">결제계좌 연결과 대금 상환 버튼이 생겨요.</p></div><button type="button" class="switch" id="accgCard" role="switch" aria-checked="'+(cardOn?'true':'false')+'" data-act="accg-card" aria-label="신용카드로 쓰기"></button></div></div>':'')+
+      accGroupNoteHTML()+
+      '<p class="form-error" id="accgError" role="alert"></p>'+
+      '<div class="sheet-actions"><button type="button" class="btn primary block" data-act="save-accgroup">'+(isEdit?'저장':'분류 추가')+'</button>'+
+      (isEdit?'<button type="button" class="btn ghost-danger block" data-act="del-accgroup" data-id="'+esc(d.id)+'">이 분류 삭제</button>':'')+'</div>';
+    /* 성격·아이콘을 바꿀 때 시트를 다시 그리므로, 보던 스크롤 위치는 그대로 둔다 */
+    var keepScroll=(sheetBackdrop.hidden || !isEdit) ? 0 : sheet.scrollTop;
+    showSheet(html);
+    if(keepScroll) sheet.scrollTop=keepScroll;
+  }
+  function saveAccGroup(){
+    var d=groupDraft; if(!d) return;
+    var errEl=$('#accgError');
+    function err(m){ if(errEl) errEl.textContent=m; }
+    var name=(d.name||'').trim();
+    if(!name) return err('분류 이름을 입력해 주세요.');
+    if(name.length>12) return err('분류 이름은 12자까지 쓸 수 있어요.');
+    if(accGroups.some(function(g){ return g.id!==d.id && String(g.name||'').trim()===name; })) return err('같은 이름의 분류가 이미 있어요.');
+    var kind=d.kind==='debt'?'debt':'asset';
+    var card=(kind==='debt' && !!d.card);
+    var icon=d.icon||'type-bank';
+    if(d.id){
+      var g=groupOfType(d.id); if(!g){ closeSheet(); toast('분류를 찾을 수 없어요'); return; }
+      var changed=(name!==g.name)||(kind!==g.kind)||(icon!==g.icon)||(card!==!!g.card);
+      if(!changed){ closeSheet(); return; }
+      var wasKind=g.kind;
+      g.name=name; g.kind=kind; g.icon=icon;
+      if(card) g.card=true; else delete g.card;
+      var accountsChanged=false;
+      /* 신용카드 기능을 가있는 분류는 하나뿐 — 새로 켜면 다른 분류의 기능은 끈다 */
+      if(card){
+        accGroups.forEach(function(o){
+          if(o.id!==g.id && o.card){
+            delete o.card;
+            accounts.forEach(function(a){ if(a.type===o.id && a.payAccountId){ delete a.payAccountId; accountsChanged=true; } });
+          }
+        });
+      }
+      /* 신용카드 기능이 빠진 분류의 계좌는 결제계좌 연결을 해제 */
+      if(!card){
+        accounts.forEach(function(a){ if(a.type===g.id && a.payAccountId){ delete a.payAccountId; accountsChanged=true; } });
+      }
+      /* 부채 분류를 결제계좌로 쓰던 카드가 있으면 연결을 해제(결제계좌는 자산 계좌만 가능) */
+      if(kind==='debt'){
+        var ids={};
+        accounts.forEach(function(a){ if(a.type===g.id) ids[a.id]=true; });
+        accounts.forEach(function(a){ if(a.payAccountId && ids[a.payAccountId]){ delete a.payAccountId; accountsChanged=true; } });
+      }
+      if(accountsChanged) save('cl_accounts', accounts);
+      sortAccGroupsByKind();
+      save('cl_accGroups', accGroups);
+      closeSheet(); renderAll();
+      toast(kind!==wasKind ? '분류를 '+withJosa(name, true)+' 바꿨어요' : '분류를 수정했어요');
+    } else {
+      var ng={ id:newId('ag_'), name:name, kind:kind, icon:icon };
+      if(card){
+        ng.card=true;
+        var lost=[];
+        accGroups.forEach(function(o){ if(o.card){ delete o.card; lost.push(o.id); } });
+        accGroups.push(ng);
+        if(lost.length){
+          var payCleared=false;
+          accounts.forEach(function(a){ if(lost.indexOf(a.type)>=0 && a.payAccountId){ delete a.payAccountId; payCleared=true; } });
+          if(payCleared) save('cl_accounts', accounts);
+        }
+      } else {
+        accGroups.push(ng);
+      }
+      sortAccGroupsByKind();
+      save('cl_accGroups', accGroups);
+      closeSheet(); renderAll(); toast('‘'+name+'’ 분류를 추가했어요');
+    }
+  }
+  function deleteAccGroup(id){
+    var g=groupOfType(id); if(!g) return;
+    if(accGroups.length<=1){
+      showNotice('분류를 삭제할 수 없어요', '분류는 최소 1개가 있어야 해요. 지금은 분류가 하나뿐이라 지울 수 없어요.');
+      return;
+    }
+    var list=accounts.filter(function(a){ return a.type===id; });
+    if(list.length){
+      var names=list.slice(0,3).map(function(a){ return '‘'+a.name+'’'; }).join(', ')+(list.length>3?' 외 '+(list.length-3)+'개':'');
+      showNotice('분류를 삭제할 수 없어요', '‘'+g.name+'’ 분류에 계좌가 '+list.length+'개('+names+') 있어요. 계좌를 연필로 눌러 다른 분류로 옮긴 뒤 삭제해 주세요.');
+      return;
+    }
+    showConfirm({
+      title:'분류를 삭제할까요?', message:"'"+g.name+"' 분류를 지워요. 계좌가 없는 분류라 지워도 계좌·거래 내역은 그대로예요.",
+      confirmLabel:'삭제', danger:true,
+      onConfirm:function(){
+        accGroups=accGroups.filter(function(x){ return x.id!==id; });
+        save('cl_accGroups', accGroups);
+        if(groupDraft && groupDraft.id===id) closeSheet();
+        renderAll(); toast('분류를 삭제했어요');
       }
     });
   }
@@ -2026,10 +2290,12 @@
     });
     var meta = loadJSON('cl_meta', null);
     if(!meta || typeof meta !== 'object') meta = { version:1, createdAt:new Date().toISOString() };
-    return { v:1, accounts:accounts, cats:cats, settings:settings, meta:meta, txByMonth:tx, updatedAt:Date.now() };
+    return { v:1, accounts:accounts, accGroups:accGroups, cats:cats, settings:settings, meta:meta, txByMonth:tx, updatedAt:Date.now() };
   }
-  function normalizeRemote(val, fallbackMeta){
+  function normalizeRemote(val, fallbackMeta, fallbackGroups){
     var acc = Array.isArray(val.accounts) ? val.accounts.filter(function(x){ return x && typeof x==='object'; }) : [];
+    /* 분류 목록이 없는 예전 동기화 값이면 이 기기의 분류를 쓰고, 그것도 없으면 기본 분류로 시드한다 */
+    var ag = ensureAccGroups(sanitizeAccGroups(val.accGroups) || sanitizeAccGroups(fallbackGroups) || cloneJSON(DEFAULT_ACC_GROUPS), acc);
     var c = (val.cats && typeof val.cats==='object') ? val.cats : {};
     var catsOut = {
       expense: Array.isArray(c.expense) ? c.expense.filter(function(x){ return x && typeof x==='object'; }) : [],
@@ -2053,21 +2319,22 @@
         tx[ym] = list;
       });
     }
-    return { accounts:acc, cats:catsOut, settings:s, meta:m, txByMonth:tx };
+    return { accounts:acc, accGroups:ag, cats:catsOut, settings:s, meta:m, txByMonth:tx };
   }
   function localSnapshot(fallbackMeta){
     var tx = {};
     allMonths().forEach(function(ym){ tx[ym] = readMonth(ym); });
     var m = loadJSON('cl_meta', null);
-    return { accounts:accounts, cats:{ expense:cats.expense||[], income:cats.income||[] }, settings:settings, meta:(m && typeof m==='object') ? m : (fallbackMeta||null), txByMonth:tx };
+    return { accounts:accounts, accGroups:accGroups, cats:{ expense:cats.expense||[], income:cats.income||[] }, settings:settings, meta:(m && typeof m==='object') ? m : (fallbackMeta||null), txByMonth:tx };
   }
   function applyRemote(val){
     var localMeta = loadJSON('cl_meta', null);
-    var r = normalizeRemote(val, localMeta);
+    var r = normalizeRemote(val, localMeta, accGroups);
     var l = localSnapshot(localMeta);
     if(JSON.stringify(r) === JSON.stringify(l)) return false;
     try{
       localStorage.setItem('cl_accounts', JSON.stringify(r.accounts));
+      localStorage.setItem('cl_accGroups', JSON.stringify(r.accGroups));
       localStorage.setItem('cl_cats', JSON.stringify(r.cats));
       localStorage.setItem('cl_settings', JSON.stringify(r.settings));
       if(r.meta) localStorage.setItem('cl_meta', JSON.stringify(r.meta));
@@ -2086,7 +2353,7 @@
       return; /* 내가 방금 올린 값의 메아리 */
     }
     if(syncDirty) return; /* 아직 안 올린 내 변경이 더 새롭다 — flush가 올린다 */
-    if(val && typeof val==='object' && (val.v || val.accounts || val.cats || val.txByMonth || val.meta)){
+    if(val && typeof val==='object' && (val.v || val.accounts || val.accGroups || val.cats || val.txByMonth || val.meta)){
       var changed = applyRemote(val);
       lastRemoteAt = Number(val.updatedAt)||Date.now();
       if(changed){ loadState(); renderAll(); }
@@ -2172,8 +2439,10 @@
     var data={};
     for(var i=0;i<localStorage.length;i++){
       var k=localStorage.key(i);
-      if(k && /^cl_(accounts|cats|settings|meta|tx_\d{4}-\d{2})$/.test(k)) data[k]=localStorage.getItem(k);
+      if(k && /^cl_(accounts|accGroups|cats|settings|meta|tx_\d{4}-\d{2})$/.test(k)) data[k]=localStorage.getItem(k);
     }
+    /* 메모리에 있는 최신 분류 목록을 항상 함께 내보낸다 */
+    data['cl_accGroups']=JSON.stringify(accGroups);
     var payload={ app:'chopiledger', version:1, exportedAt:new Date().toISOString(), data:data };
     var blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
     var url=URL.createObjectURL(blob);
@@ -2193,7 +2462,7 @@
       }
       var entries=[], bad=false;
       Object.keys(obj.data).forEach(function(k){
-        if(!/^cl_(accounts|cats|settings|meta|tx_\d{4}-\d{2})$/.test(k)) return;
+        if(!/^cl_(accounts|accGroups|cats|settings|meta|tx_\d{4}-\d{2})$/.test(k)) return;
         var v=obj.data[k];
         if(typeof v!=='string'){ bad=true; return; }
         try{ JSON.parse(v); entries.push([k,v]); }catch(e){ bad=true; }
@@ -2210,7 +2479,7 @@
         confirmLabel:'불러오기',
         onConfirm:function(){
           var keys=[];
-          for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k && /^cl_(accounts|cats|settings|meta|tx_\d{4}-\d{2})$/.test(k)) keys.push(k); }
+          for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k && /^cl_(accounts|accGroups|cats|settings|meta|tx_\d{4}-\d{2})$/.test(k)) keys.push(k); }
           keys.forEach(function(k){ localStorage.removeItem(k); });
           entries.forEach(function(en){ localStorage.setItem(en[0], en[1]); });
           loadState();
@@ -2222,7 +2491,7 @@
   }
   function doReset(){
     var keys=[];
-    for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k && /^cl_(accounts|cats|settings|meta|tx_\d{4}-\d{2})$/.test(k)) keys.push(k); }
+    for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k && /^cl_(accounts|accGroups|cats|settings|meta|tx_\d{4}-\d{2})$/.test(k)) keys.push(k); }
     keys.forEach(function(k){ localStorage.removeItem(k); });
     initDefaults(); loadState();
     ui.txMonth=currentYM(); ui.statsMonth=currentYM(); ui.txFilter='all'; ui.txAccount='all'; ui.txQuery=''; ui.catTab='expense'; ui.catNew='';
@@ -2311,6 +2580,29 @@
         break;
       }
       case 'del-cat': deleteCategory(t.dataset.id); break;
+      case 'add-accgroup': openAccGroupForm(null); break;
+      case 'edit-accgroup': openAccGroupForm(t.dataset.id); break;
+      case 'accg-kind': {
+        if(!groupDraft) break;
+        groupDraft.kind=(t.dataset.kind==='debt'?'debt':'asset');
+        if(groupDraft.kind!=='debt') groupDraft.card=false;
+        renderAccGroupForm();
+        break;
+      }
+      case 'accg-icon': {
+        if(!groupDraft) break;
+        groupDraft.icon=t.dataset.icon;
+        renderAccGroupForm();
+        break;
+      }
+      case 'accg-card': {
+        if(!groupDraft) break;
+        groupDraft.card=!groupDraft.card;
+        renderAccGroupForm();
+        break;
+      }
+      case 'save-accgroup': saveAccGroup(); break;
+      case 'del-accgroup': deleteAccGroup(t.dataset.id); break;
       case 'pin-digit': pressPin(t.dataset.v); break;
       case 'pin-back': pinBack(); break;
       case 'lock-now': lockNow(); break;
@@ -2345,6 +2637,14 @@
     if(el.id==='txSearch'){ ui.txQuery=el.value; renderTxList(); return; }
     if(el.id==='catNew'){ ui.catNew=el.value; var ce=$('#catError'); if(ce) ce.textContent=''; return; }
     if(el.dataset.cf==='name'){ if(catDraft) catDraft.name=el.value; var ce2=$('#catEditError'); if(ce2) ce2.textContent=''; return; }
+    if(el.dataset.accg==='name'){
+      if(groupDraft){
+        groupDraft.name=el.value;
+        var ae=$('#accgError'); if(ae) ae.textContent='';
+        var gn=$('#accgNote'); if(gn && gn.parentNode) gn.outerHTML=accGroupNoteHTML();
+      }
+      return;
+    }
     if(el.dataset.rf){
       var k=el.dataset.rf;
       if(k==='amount' || k==='fee'){
@@ -2399,7 +2699,7 @@
       var ak=el.dataset.af;
       if(ak==='type'){
         accDraft.type=el.value;
-        if(el.value!=='card') accDraft.payAccountId='';
+        if(!isCardType(el.value)) accDraft.payAccountId='';
         renderAccountForm();
       } else if(ak==='payAccountId'){ accDraft.payAccountId=el.value; }
       return;
@@ -2431,6 +2731,7 @@
     }
     if(e.key==='Enter' && e.target && e.target.id==='catNew'){ e.preventDefault(); addCategory(); }
     if(e.key==='Enter' && e.target && e.target.id==='cfName'){ e.preventDefault(); saveCategory(); }
+    if(e.key==='Enter' && e.target && e.target.id==='agName'){ e.preventDefault(); saveAccGroup(); }
   });
 
   // 닫기: 바깥 영역 탭
