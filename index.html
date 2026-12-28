@@ -318,10 +318,11 @@
   .drag-handle.dragging{cursor:grabbing;color:var(--text);background:var(--fill)}
   .drag-handle:disabled{opacity:.24;cursor:default}
   body.acct-dragging{-webkit-user-select:none;user-select:none;cursor:grabbing}
-  body.acct-dragging .m-item{transition:transform 170ms cubic-bezier(.2,.8,.2,1)}
-  .m-item.drag-placeholder{background:var(--fill);outline:1.5px dashed var(--faint);outline-offset:-1.5px}
+  body.acct-dragging .m-item,body.acct-dragging .accg-row{transition:transform 170ms cubic-bezier(.2,.8,.2,1)}
+  .m-item.drag-placeholder,.accg-row.drag-placeholder{background:var(--fill);outline:1.5px dashed var(--faint);outline-offset:-1.5px}
   .m-item.drag-placeholder>.m-row{visibility:hidden}
-  .m-item.drag-ghost{position:fixed;z-index:200;margin:0;overflow:hidden;background:var(--card);border-radius:16px;box-shadow:0 12px 28px rgb(0 0 0 / .22),0 2px 6px rgb(0 0 0 / .12);opacity:.97;pointer-events:none;transform:scale(1.015);transition:none}
+  .accg-row.drag-placeholder>*{visibility:hidden}
+  .m-item.drag-ghost,.accg-row.drag-ghost{position:fixed;z-index:200;margin:0;overflow:hidden;background:var(--card);border-radius:16px;box-shadow:0 12px 28px rgb(0 0 0 / .22),0 2px 6px rgb(0 0 0 / .12);opacity:.97;pointer-events:none;transform:scale(1.015);transition:none}
   .pay-row{padding:10px 0}
   .pay-info{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
   .pay-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
@@ -341,7 +342,7 @@
   .cat-edit-note{margin-top:12px}
   /* 계좌 분류 관리 */
   .accg-hint{margin:-2px 0 4px}
-  .accg-row{display:flex;align-items:center;gap:10px;min-height:56px}
+  .accg-row{position:relative;border-radius:14px;display:flex;align-items:center;gap:10px;min-height:56px}
   .accg-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
   .accg-name{font-size:14.5px;font-weight:600;overflow-wrap:anywhere}
   .accg-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
@@ -1240,13 +1241,16 @@
     return out;
   }
   var acctDrag=null;
+  /* 계좌(.m-item > .m-group 안)와 계좌 분류(.accg-row > .accg-list 안)가 같은 드래그 로직을 쓴다 */
   function acctDragStart(e, handle){
     if(acctDrag || handle.disabled) return;
     if(e.pointerType==='mouse' && e.button!==0) return;
     if(e.isPrimary===false) return;
-    var item=handle.closest('.m-item'), group=item ? item.closest('.m-group') : null;
+    var isGroup=!!handle.closest('.accg-row');
+    var item=isGroup ? handle.closest('.accg-row') : handle.closest('.m-item');
+    var group=item ? (isGroup ? item.closest('.accg-list') : item.closest('.m-group')) : null;
     if(!item || !group) return;
-    var items=Array.prototype.slice.call(group.querySelectorAll('.m-item'));
+    var items=Array.prototype.slice.call(group.querySelectorAll(isGroup ? '.accg-row' : '.m-item'));
     var from=items.indexOf(item);
     if(items.length<2 || from<0) return;
     e.preventDefault();
@@ -1254,7 +1258,7 @@
     var h=rects[from].height;
     var ghost=item.cloneNode(true);
     ghost.classList.add('drag-ghost');
-    ghost.removeAttribute('data-acct-id');
+    ghost.removeAttribute(isGroup ? 'data-gid' : 'data-acct-id');
     ghost.setAttribute('aria-hidden','true');
     ghost.style.left=rects[from].left+'px';
     ghost.style.top=rects[from].top+'px';
@@ -1266,7 +1270,8 @@
     handle.classList.add('dragging');
     try{ handle.setPointerCapture(e.pointerId); }catch(err){}
     acctDrag={
-      pointerId:e.pointerId, handle:handle, item:item, id:item.dataset.acctId,
+      kind:isGroup ? 'group' : 'acct',
+      pointerId:e.pointerId, handle:handle, item:item, id:isGroup ? item.dataset.gid : item.dataset.acctId,
       ghost:ghost, items:items, from:from, target:from, rects:rects, h:h,
       centers:rects.map(function(r){ return r.top + r.height/2; }),
       minTop:rects[0].top, maxTop:rects[items.length-1].bottom - h, startY:e.clientY
@@ -1303,6 +1308,20 @@
     d.items.forEach(function(el){ if(el!==d.item) el.style.transform=''; });
     d.item.classList.remove('drag-placeholder');
     if(cancelled || d.target===d.from) return;
+    if(d.kind==='group'){
+      /* 분류는 자산·부채 구분 없이 배열 순서 그대로 자유롭게 옮긴다 */
+      var g=groupOfType(d.id);
+      if(!g){ renderAll(); return; }
+      var grest=accGroups.filter(function(x){ return x.id!==g.id; });
+      grest.splice(d.target, 0, g);
+      accGroups=grest;
+      accounts=acctGroupOrder();
+      save('cl_accGroups', accGroups);
+      save('cl_accounts', accounts);
+      renderAll();
+      toast('‘'+g.name+'’ 분류 순서를 옮겼어요');
+      return;
+    }
     var dragged=acctById(d.id);
     if(!dragged){ renderAll(); return; }
     var rest=accounts.filter(function(a){ return a.id!==dragged.id; });
@@ -1367,9 +1386,13 @@
       '</div>';
     }).join('') : '<p class="cap">신용카드 계좌를 추가하면 결제계좌를 연결하고 대금 상환을 기록할 수 있어요.</p>';
 
+    var accgSingle = accGroups.length < 2;
     var accgRows = accGroups.map(function(g){
       var cnt = accounts.filter(function(a){ return a.type===g.id; }).length;
       return '<div class="accg-row" data-gid="'+esc(g.id)+'">'+
+        '<button type="button" class="drag-handle" aria-label="'+esc(g.name)+' 분류 순서 옮기기"'+(accgSingle?' disabled aria-disabled="true"':'')+'>'+
+          '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>'+
+        '</button>'+
         '<span class="acct-pic">'+gx(g.icon)+'</span>'+
         '<span class="accg-main"><span class="accg-name">'+esc(g.name)+'</span>'+
           '<span class="accg-meta"><span class="kind-badge '+g.kind+'">'+(g.kind==='debt'?'부채':'자산')+'</span>'+
@@ -1400,7 +1423,7 @@
       '</section>'+
       '<section class="card" aria-label="계좌 분류 관리">'+
         '<div class="card-head"><h2 class="sec-title">계좌 분류</h2><button type="button" class="btn sm" data-act="add-accgroup">'+gx('plus')+' 분류 추가</button></div>'+
-        '<p class="cap accg-hint">입출금·저축처럼 계좌를 묶는 큰 분류예요. 연필을 눌러 이름·자산/부채·아이콘을 바꿀 수 있어요.</p>'+
+        '<p class="cap accg-hint">입출금·저축처럼 계좌를 묶는 큰 분류예요. 손잡이를 끌어서 순서를, 연필을 눌러 이름·자산/부채·아이콘을 바꿀 수 있어요.</p>'+
         '<div class="accg-list">'+accgRows+'</div>'+
       '</section>'+
       '<section class="card">'+
@@ -1916,12 +1939,7 @@
 
   /* ══════════════ 계좌 분류(큰 카테고리) 추가·수정·삭제 ══════════════ */
   function groupAccountCount(gid){ return accounts.filter(function(a){ return a.type===gid; }).length; }
-  /* 자산 분류 → 부채 분류 순으로 안정하게 정렬한다(같은 성격끼리는 순서 유지) */
-  function sortAccGroupsByKind(){
-    var a=[], d=[];
-    accGroups.forEach(function(g){ (g.kind==='debt'?d:a).push(g); });
-    accGroups=a.concat(d);
-  }
+  /* 분류 순서는 사용자가 드래그로 정한 배열 순서를 그대로 따른다(성격이 바뀌어도 자동 재정렬하지 않음) */
   function openAccGroupForm(id){
     if(id){
       var g=groupOfType(id); if(!g) return;
@@ -2033,26 +2051,27 @@
         accounts.forEach(function(a){ if(a.payAccountId && ids[a.payAccountId]){ delete a.payAccountId; accountsChanged=true; } });
       }
       if(accountsChanged) save('cl_accounts', accounts);
-      sortAccGroupsByKind();
       save('cl_accGroups', accGroups);
       closeSheet(); renderAll();
       toast(kind!==wasKind ? '분류를 '+withJosa(name, true)+' 바꿨어요' : '분류를 수정했어요');
     } else {
       var ng={ id:newId('ag_'), name:name, kind:kind, icon:icon };
+      /* 새 분류는 같은 성격(자산/부채) 묶음의 끝에 붙인다. 이미 있는 분류 순서는 건드리지 않는다 */
+      var insertAt=accGroups.length;
+      for(var ai=accGroups.length-1; ai>=0; ai--){ if(accGroups[ai].kind===kind){ insertAt=ai+1; break; } }
       if(card){
         ng.card=true;
         var lost=[];
         accGroups.forEach(function(o){ if(o.card){ delete o.card; lost.push(o.id); } });
-        accGroups.push(ng);
+        accGroups.splice(insertAt, 0, ng);
         if(lost.length){
           var payCleared=false;
           accounts.forEach(function(a){ if(lost.indexOf(a.type)>=0 && a.payAccountId){ delete a.payAccountId; payCleared=true; } });
           if(payCleared) save('cl_accounts', accounts);
         }
       } else {
-        accGroups.push(ng);
+        accGroups.splice(insertAt, 0, ng);
       }
-      sortAccGroupsByKind();
       save('cl_accGroups', accGroups);
       closeSheet(); renderAll(); toast('‘'+name+'’ 분류를 추가했어요');
     }
