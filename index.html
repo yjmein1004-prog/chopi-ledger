@@ -381,6 +381,7 @@
   .quick-row{display:flex;gap:8px;overflow-x:auto;padding:2px;scrollbar-width:none}
   .quick-row::-webkit-scrollbar{display:none}
   .quick-row .chip{flex:none}
+  .app-version{grid-column:1/-1;text-align:center;margin:2px 0 6px;font-size:12px;color:var(--faint);letter-spacing:.02em}
   .pin-input{letter-spacing:.5em;text-align:center;font-size:22px;font-weight:700}
   .form-error{min-height:18px;font-size:13px;color:var(--down);font-weight:600;margin-top:8px}
 
@@ -613,6 +614,7 @@
   'use strict';
 
   /* ══════════════ 기본 상수 ══════════════ */
+  var APP_VERSION = 'cl-v11';
   var TITLES = { home:'자산', tx:'내역', stats:'통계', manage:'관리' };
   var NAV = [
     { id:'home', label:'자산', icon:'wallet' },
@@ -749,9 +751,9 @@
     try{ var raw=localStorage.getItem(key); if(raw==null) return fallback; return JSON.parse(raw); }
     catch(e){ return fallback; }
   }
-  function save(key, val){
+  function save(key, val, immediate){
     try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){}
-    if(key && key.indexOf('cl_')===0) markLocalChange();
+    if(key && key.indexOf('cl_')===0) markLocalChange(immediate);
   }
 
   var accounts=[], accGroups=[], cats={expense:[],income:[]}, settings={version:1};
@@ -1494,6 +1496,7 @@
         '<p class="cap" style="margin-top:10px">JSON 파일로 저장하고 다시 불러올 수 있어요. 불러오면 지금 내용을 모두 바꿔요.</p>'+
         '<button type="button" class="btn ghost-danger block gap-top" data-act="reset-start">'+gx('rotate-ccw')+' 전체 초기화</button>'+
       '</section>'+
+      '<p class="app-version cap" id="appVersion">버전 '+APP_VERSION+'</p>'+
     '</div>';
   }
 
@@ -1772,7 +1775,14 @@
       '<div class="field"><label for="afName">계좌 이름</label><input class="input" id="afName" type="text" maxlength="20" autocomplete="off" placeholder="예: 주거래 통장" data-af="name" value="'+esc(d.name)+'"></div>'+
       '<div class="field"><label for="afType">유형</label><select class="select" id="afType" data-af="type">'+typeOpts+'</select>'+accTypeNoteHTML()+'</div>'+
       '<div class="field"><label for="afInit">'+(isLiabType(d.type)?'현재 부채 (초기값)':'초기 잔액')+'</label>'+
-      '<input class="input" id="afInit" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="0" data-af="initial" value="'+esc(formatSignedInt(d.initialRaw))+'">'+ 
+      '<input class="input" id="afInit" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0" data-af="initial" value="'+esc(formatSignedInt(d.initialRaw))+'">'+
+      '<div class="quick-row" aria-label="초기 잔액 빠른 입력">'+
+        '<button type="button" class="chip" data-act="init-add" data-v="10000">+1만</button>'+
+        '<button type="button" class="chip" data-act="init-add" data-v="100000">+10만</button>'+
+        '<button type="button" class="chip" data-act="init-add" data-v="1000000">+100만</button>'+
+        '<button type="button" class="chip" data-act="init-sign" aria-label="부호 바꾸기">±</button>'+
+        '<button type="button" class="chip" data-act="init-clear">지우기</button>'+
+      '</div>'+
       '<p class="cap">여기에 적은 값에서 거래가 더해지거나 빠져요.</p></div>';
     if(isCardType(d.type)){
       html += '<div class="field"><label for="afPay">결제계좌</label><select class="select" id="afPay" data-af="payAccountId"><option value="">연결 안 함</option>'+
@@ -1808,13 +1818,13 @@
       }
       /* 목록 순서를 분류 묶음 순서로 정리해 두면 기기·백업 간에도 순서가 같아진다 */
       if(typeChanged) accounts=acctGroupOrder();
-      save('cl_accounts', accounts);
+      save('cl_accounts', accounts, true);
       closeSheet(); renderAll();
       toast(typeChanged ? '분류를 '+withJosa(groupName(d.type), true)+' 바꿨어요' : '계좌를 수정했어요');
     } else {
       var acc={ id:newId('acc_'), name:name, type:d.type, initialBalance:initial };
       if(isCardType(d.type) && d.payAccountId) acc.payAccountId=d.payAccountId;
-      accounts.push(acc); save('cl_accounts', accounts);
+      accounts.push(acc); save('cl_accounts', accounts, true);
       closeSheet(); renderAll(); toast('계좌를 추가했어요');
     }
   }
@@ -1833,7 +1843,7 @@
       onConfirm:function(){
         accounts=accounts.filter(function(a){ return a.id!==id; });
         accounts.forEach(function(a){ if(a.payAccountId===id) a.payAccountId=''; });
-        save('cl_accounts', accounts);
+        save('cl_accounts', accounts, true);
         closeSheet(); renderAll(); toast('계좌를 삭제했어요');
       }
     });
@@ -2312,7 +2322,8 @@
     appId: '1:1071454217182:web:a518243754f734db10334f'
   };
   var SYNC_PREFIX = 'chopiledger/';
-  var syncActive=false, syncStarting=false, syncDirty=false, syncTimer=null, syncStatus='idle';
+  var syncActive=false, syncStarting=false, syncDirty=false, syncInFlight=false, syncTimer=null, syncStatus='idle';
+  var localRev=0;
   var fbRoot=null, fbConnRef=null, fbConnected=false, lastPushAt=0, lastRemoteAt=0;
   var SYNC_LABEL = { idle:'기기 저장', connecting:'연결 중…', syncing:'동기화 중', synced:'동기화됨', offline:'오프라인 · 기기 저장', error:'오프라인 · 기기 저장' };
 
@@ -2332,12 +2343,13 @@
     if(detail) window.__clSyncDetail = detail;
     applySyncStatus();
   }
-  function markLocalChange(){
+  function markLocalChange(immediate){
     if(!syncActive || !fbRoot) return;
+    localRev++;
     syncDirty = true;
     setSyncStatus('syncing');
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(flushSync, 700);
+    syncTimer = setTimeout(flushSync, immediate ? 0 : 700);
   }
   function buildRemotePayload(){
     var tx = {};
@@ -2347,7 +2359,12 @@
     });
     var meta = loadJSON('cl_meta', null);
     if(!meta || typeof meta !== 'object') meta = { version:1, createdAt:new Date().toISOString() };
-    return { v:1, accounts:accounts, accGroups:accGroups, cats:cats, settings:settings, meta:meta, txByMonth:tx, updatedAt:Date.now() };
+    /* updatedAt은 지금까지 내가 올린 값·마지막으로 본 원격값보다 반드시 커야 한다
+       (PC 시계가 조금 늦어도 내 저장이 옛 값으로 덮이지 않게) */
+    var stamp = Date.now();
+    if(stamp <= lastPushAt) stamp = lastPushAt + 1;
+    if(stamp <= lastRemoteAt) stamp = lastRemoteAt + 1;
+    return { v:1, accounts:accounts, accGroups:accGroups, cats:cats, settings:settings, meta:meta, txByMonth:tx, updatedAt:stamp };
   }
   function normalizeRemote(val, fallbackMeta, fallbackGroups){
     var acc = Array.isArray(val.accounts) ? val.accounts.filter(function(x){ return x && typeof x==='object'; }) : [];
@@ -2405,14 +2422,16 @@
     return true;
   }
   function handleRemoteValue(val, allowSeed){
-    if(val && typeof val==='object' && val.updatedAt && val.updatedAt === lastPushAt){
-      if(!syncDirty) setSyncStatus('synced');
+    var ru = (val && typeof val==='object') ? (Number(val.updatedAt)||0) : 0;
+    if(val && typeof val==='object' && ru && ru === lastPushAt){
+      if(!syncDirty && !syncInFlight) setSyncStatus('synced');
       return; /* 내가 방금 올린 값의 메아리 */
     }
-    if(syncDirty) return; /* 아직 안 올린 내 변경이 더 새롭다 — flush가 올린다 */
+    if(syncDirty || syncInFlight) return; /* 아직 안 올렸거나 올리는 중인 내 변경이 더 새롭다 — flush가 올린다 */
+    if(ru && ru < lastPushAt) return; /* 내가 저장한 값보다 옛 원격값이면 무시 — 방금 저장한 값을 덮어쓰지 않는다 */
     if(val && typeof val==='object' && (val.v || val.accounts || val.accGroups || val.cats || val.txByMonth || val.meta)){
       var changed = applyRemote(val);
-      lastRemoteAt = Number(val.updatedAt)||Date.now();
+      if(ru) lastRemoteAt = Math.max(lastRemoteAt, ru);
       if(changed){ loadState(); renderAll(); }
       setSyncStatus('synced');
     } else if(allowSeed){
@@ -2422,26 +2441,62 @@
   function flushSync(silent){
     if(!syncActive || !fbRoot) return;
     clearTimeout(syncTimer);
-    syncDirty = false;
+    if(syncInFlight) return; /* 보내는 중 — 끝나면 syncDirty를 보고 이어서 올린다 */
+    var rev = localRev;
     var payload = buildRemotePayload();
     lastPushAt = payload.updatedAt;
+    syncInFlight = true;
     if(!silent) setSyncStatus('syncing');
     try{
       var p = fbRoot.set(payload);
       if(p && p.then){
-        p.then(function(){ if(lastPushAt===payload.updatedAt) setSyncStatus('synced'); })
-         .catch(function(err){ window.__clSyncError = String((err && (err.code||err.message)) || err); setSyncStatus('offline', window.__clSyncError); });
+        p.then(function(){
+          syncInFlight = false;
+          if(rev === localRev){
+            syncDirty = false;
+            if(lastPushAt === payload.updatedAt) setSyncStatus('synced');
+          } else {
+            /* 보내는 동안 또 바뀌었다 — 최신값을 이어서 올린다 */
+            syncDirty = true;
+            clearTimeout(syncTimer);
+            syncTimer = setTimeout(function(){ flushSync(); }, 0);
+          }
+        }).catch(function(err){
+          /* 실패: 성공 전에는 syncDirty를 내리지 않는다 — 다시 올릴 수 있게 남겨 둔다 */
+          syncInFlight = false;
+          syncDirty = true;
+          window.__clSyncError = String((err && (err.code||err.message)) || err);
+          setSyncStatus('offline', window.__clSyncError);
+          if(syncActive && fbRoot){
+            clearTimeout(syncTimer);
+            syncTimer = setTimeout(function(){ if(syncActive && syncDirty && navigator.onLine !== false) flushSync(); }, 3000);
+          }
+        });
+      } else {
+        syncInFlight = false;
+        if(rev === localRev) syncDirty = false;
       }
-    }catch(e){ window.__clSyncError = String(e && e.message || e); setSyncStatus('offline'); }
+    }catch(e){
+      syncInFlight = false;
+      syncDirty = true;
+      window.__clSyncError = String(e && e.message || e);
+      setSyncStatus('offline');
+    }
   }
   function refreshRemote(){
     if(!syncActive || !fbRoot) return;
+    if(syncDirty || syncInFlight) return; /* 안 올라간 내 변경이 있으면 옛 원격값 요청으로 덮지 않는다 */
     try{
       fbRoot.once('value').then(function(snap){ handleRemoteValue(snap.val(), false); }).catch(function(){});
     }catch(e){}
   }
+  function syncCatchUp(){
+    if(!syncActive || !fbRoot) return;
+    if(syncDirty) flushSync();
+    else refreshRemote();
+  }
   function stopSync(){
-    syncActive=false; syncStarting=false; syncDirty=false; fbConnected=false;
+    syncActive=false; syncStarting=false; syncDirty=false; syncInFlight=false; fbConnected=false;
     clearTimeout(syncTimer);
     if(fbRoot){ try{ fbRoot.off(); }catch(e){} fbRoot=null; }
     if(fbConnRef){ try{ fbConnRef.off(); }catch(e){} fbConnRef=null; }
@@ -2617,6 +2672,33 @@
       case 'adjust-account': openAdjustSheet(t.dataset.id); break;
       case 'edit-account': openAccountForm(t.dataset.id); break;
       case 'add-account': openAccountForm(null); break;
+      case 'init-add': {
+        if(!accDraft) break;
+        var initAddEl=$('#afInit'); if(!initAddEl) break;
+        var initNext=parseSignedInt(initAddEl.value)+Number(t.dataset.v||0);
+        initAddEl.value=formatSignedInt(initNext);
+        accDraft.initialRaw=initNext;
+        var initErr=$('#accError'); if(initErr) initErr.textContent='';
+        break;
+      }
+      case 'init-sign': {
+        if(!accDraft) break;
+        var initSignEl=$('#afInit'); if(!initSignEl) break;
+        var initCur=parseSignedInt(initSignEl.value);
+        var initFlip=initCur===0 ? 0 : -initCur;
+        initSignEl.value=formatSignedInt(initFlip);
+        accDraft.initialRaw=initFlip;
+        var initErr2=$('#accError'); if(initErr2) initErr2.textContent='';
+        break;
+      }
+      case 'init-clear': {
+        if(!accDraft) break;
+        var initClrEl=$('#afInit'); if(!initClrEl) break;
+        initClrEl.value='';
+        accDraft.initialRaw=0;
+        var initErr3=$('#accError'); if(initErr3) initErr3.textContent='';
+        break;
+      }
       case 'save-account': saveAccount(); break;
       case 'delete-account': deleteAccount(); break;
       case 'save-adjust': saveAdjust(); break;
@@ -2831,21 +2913,29 @@
   renderAll();
   initLock();
 
+  var swReg=null;
   window.addEventListener('online', function(){
-    if(syncActive) refreshRemote();
+    if(syncActive) syncCatchUp();
     else if(pwaRoom && !syncActive && !syncStarting) startSync(pwaRoom);
   });
   window.addEventListener('offline', function(){ if(syncActive || syncStatus==='connecting') setSyncStatus('offline'); });
   document.addEventListener('visibilitychange', function(){
     if(document.hidden) return;
     if(pwaRoom && !syncActive && !syncStarting) startSync(pwaRoom);
-    else refreshRemote();
+    else syncCatchUp();
+    if(swReg){ try{ swReg.update(); }catch(e){} }
   });
-  window.addEventListener('focus', function(){ refreshRemote(); });
-  setInterval(function(){ if(!document.hidden) refreshRemote(); }, 60000);
+  window.addEventListener('focus', function(){ syncCatchUp(); });
+  /* 탭을 닫거나 앱을 내릴 때 아직 안 올린 저장이 있으면 바로 올린다 */
+  window.addEventListener('pagehide', function(){ if(syncActive && fbRoot && syncDirty && !syncInFlight) flushSync(); });
+  window.addEventListener('beforeunload', function(){ if(syncActive && fbRoot && syncDirty && !syncInFlight) flushSync(); });
+  setInterval(function(){ if(!document.hidden) syncCatchUp(); }, 60000);
   try{
     if('serviceWorker' in navigator && (location.protocol==='https:' || location.protocol==='http:')){
-      navigator.serviceWorker.register('./sw.js').catch(function(){});
+      navigator.serviceWorker.register('./sw.js').then(function(reg){
+        swReg = reg;
+        try{ reg.update(); }catch(e){} /* 이미 열려 있는 PC PWA 창도 새 버전 SW를 바로 확인 */
+      }).catch(function(){});
     }
   }catch(e){}
 })();
