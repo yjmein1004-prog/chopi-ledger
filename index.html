@@ -701,6 +701,41 @@
   }
   function won(n){ n=Math.round(Number(n)||0); return (n<0?'-':'')+nf.format(Math.abs(n))+'원'; }
   function signWon(n){ n=Math.round(Number(n)||0); return (n>0?'+':n<0?'-':'')+nf.format(Math.abs(n))+'원'; }
+  /* 금액 문자열 → 부호 있는 정수. 맨 앞 '-'/'−'(유니코드 마이너스)만 부호로 보고,
+     콤마·공백·글자·소수점 이하는 버린다. 초기 잔액(음수 허용) 전용. */
+  function parseSignedInt(str){
+    var s = String(str==null ? '' : str).replace(/[\u2212\u2013\u2014\uFF0D]/g, '-').trim();
+    var neg = /^-/.test(s.replace(/[\s,]+/g, ''));
+    var dot = s.indexOf('.');
+    if(dot >= 0) s = s.slice(0, dot);
+    var digits = s.replace(/[^\d]/g, '');
+    if(!digits) return 0;
+    var n = parseInt(digits, 10) || 0;
+    return neg ? -n : n;
+  }
+  /* 부호 있는 정수 → 입력창 표시 문자열. 0은 빈 칸(placeholder '0')으로 둔다. */
+  function formatSignedInt(n){
+    n = Math.round(Number(n) || 0);
+    if(!n) return '';
+    return (n < 0 ? '-' : '') + nf.format(Math.abs(n));
+  }
+  /* 부호 허용 금액 입력창(#afInit)을 blur 시 깔끔한 콤마 형식으로 다듬는다.
+     '-'만 남은 중간 상태는 그대로 두고, 비어 있으면 빈 칸을 유지한다. */
+  function formatSignedInput(el){
+    var raw = String(el.value == null ? '' : el.value).replace(/[\u2212\u2013\u2014\uFF0D]/g, '-');
+    var dot = raw.indexOf('.');
+    if(dot >= 0) raw = raw.slice(0, dot);
+    var minus = /^\s*-/.test(raw);
+    var digits = raw.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, '');
+    if(!digits){
+      var keep = minus ? '-' : '';
+      if(el.value !== keep) el.value = keep;
+      return keep;
+    }
+    var text = (minus ? '-' : '') + nf.format(parseInt(digits, 10));
+    if(el.value !== text) el.value = text;
+    return text;
+  }
   function shortWon(n){
     n=Math.abs(Math.round(Number(n)||0));
     if(n>=100000000){ var v=n/100000000; return (v>=10?Math.round(v):v.toFixed(1).replace(/\.0$/,''))+'억원'; }
@@ -1737,7 +1772,7 @@
       '<div class="field"><label for="afName">계좌 이름</label><input class="input" id="afName" type="text" maxlength="20" autocomplete="off" placeholder="예: 주거래 통장" data-af="name" value="'+esc(d.name)+'"></div>'+
       '<div class="field"><label for="afType">유형</label><select class="select" id="afType" data-af="type">'+typeOpts+'</select>'+accTypeNoteHTML()+'</div>'+
       '<div class="field"><label for="afInit">'+(isLiabType(d.type)?'현재 부채 (초기값)':'초기 잔액')+'</label>'+
-      '<input class="input" id="afInit" type="text" inputmode="numeric" autocomplete="off" data-af="initial" value="'+(d.initialRaw?nf.format(d.initialRaw):'0')+'">'+
+      '<input class="input" id="afInit" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="0" data-af="initial" value="'+esc(formatSignedInt(d.initialRaw))+'">'+ 
       '<p class="cap">여기에 적은 값에서 거래가 더해지거나 빠져요.</p></div>';
     if(isCardType(d.type)){
       html += '<div class="field"><label for="afPay">결제계좌</label><select class="select" id="afPay" data-af="payAccountId"><option value="">연결 안 함</option>'+
@@ -1757,7 +1792,10 @@
     var name=(d.name||'').trim();
     function err(m){ var el=$('#accError'); if(el) el.textContent=m; }
     if(!name) return err('계좌 이름을 입력해 주세요.');
-    var initial=Number(d.initialRaw)||0;
+    /* 자동완성·붙여넣기·IME 조합 직후에 저장을 눌러도 어긋나지 않게 입력창의 실제 값을 다시 읽는다 */
+    var initEl=$('#afInit');
+    var initial=initEl ? parseSignedInt(initEl.value) : (Number(d.initialRaw)||0);
+    d.initialRaw=initial;
     if(d.id){
       var a=acctById(d.id); if(!a) return;
       var prevType=a.type;
@@ -2665,30 +2703,38 @@
       return;
     }
     if(el.dataset.rf){
+      if(!recordDraft) return;
       var k=el.dataset.rf;
       if(k==='amount' || k==='fee'){
         var raw=parseInt(String(el.value).replace(/[^\d]/g,''),10)||0;
         if(k==='amount') recordDraft.amountRaw=raw; else recordDraft.feeRaw=raw;
-        el.value = raw ? nf.format(raw) : '';
+        /* IME 조합 중에는 값을 덮어쓰지 않는다(안드로이드·아이패드에서 입력이 지워지는 것 방지) */
+        if(!e.isComposing && !el.isComposing && el.value !== (raw ? nf.format(raw) : '')) el.value = raw ? nf.format(raw) : '';
         var re2=$('#recordError'); if(re2) re2.textContent='';
       } else if(k==='memo'){ recordDraft.memo=el.value; }
       else if(k==='date'){ recordDraft.date=el.value; }
       return;
     }
     if(el.dataset.af){
+      if(!accDraft) return;
       var ak=el.dataset.af;
       if(ak==='name') accDraft.name=el.value;
       else if(ak==='initial'){
-        var r2=parseInt(String(el.value).replace(/[^\d]/g,''),10)||0;
-        accDraft.initialRaw=r2; el.value = r2 ? nf.format(r2) : '';
+        /* 입력 중에는 el.value를 절대 다시 쓰지 않는다. 한글 IME·안드로이드 숫자 키보드는
+           input 이벤트에서 값을 덮어쓰면 조합이 끊겨 숫자가 아예 들어가지 않는다.
+           초안만 갱신하고, 콤마 정리는 blur(focusout)와 저장 때 한다. */
+        accDraft.initialRaw=parseSignedInt(el.value);
+        var aie=$('#accError'); if(aie) aie.textContent='';
       }
       return;
     }
     if(el.dataset.adj){
+      if(!adjustDraft) return;
       var jk=el.dataset.adj;
       if(jk==='target'){
         var r3=parseInt(String(el.value).replace(/[^\d]/g,''),10)||0;
-        adjustDraft.targetRaw=r3; el.value = r3 ? nf.format(r3) : '';
+        adjustDraft.targetRaw=r3;
+        if(!e.isComposing && !el.isComposing && el.value !== (r3 ? nf.format(r3) : '')) el.value = r3 ? nf.format(r3) : '';
       } else if(jk==='memo'){ adjustDraft.memo=el.value; }
       return;
     }
@@ -2715,8 +2761,12 @@
       return;
     }
     if(el.dataset.af){
+      if(!accDraft) return;
       var ak=el.dataset.af;
       if(ak==='type'){
+        /* 시트를 다시 그리기 전에 입력창에 적힌 이름·초기 잔액을 초안에 옮긴다 */
+        var afNameEl=$('#afName'); if(afNameEl) accDraft.name=afNameEl.value;
+        var afInitEl=$('#afInit'); if(afInitEl) accDraft.initialRaw=parseSignedInt(afInitEl.value);
         accDraft.type=el.value;
         if(!isCardType(el.value)) accDraft.payAccountId='';
         renderAccountForm();
@@ -2728,6 +2778,14 @@
       if(c){ c.payAccountId=el.value||''; save('cl_accounts', accounts); renderAll(); toast(el.value?'결제계좌를 연결했어요':'결제계좌 연결을 해제했어요'); }
       return;
     }
+  });
+
+  /* 초기 잔액 입력창: 포커스를 벗어날 때만 콤마를 깔끔히 맞춘다(입력 중에는 값을 건드리지 않는다) */
+  document.addEventListener('focusout', function(e){
+    var el=e.target;
+    if(!el || el.id!=='afInit' || !accDraft) return;
+    var f=formatSignedInput(el);
+    accDraft.initialRaw=parseSignedInt(f);
   });
 
   $('#importFile').addEventListener('change', function(e){
