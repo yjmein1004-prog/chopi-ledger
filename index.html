@@ -303,6 +303,8 @@
   .manage-grid .card.span2{grid-column:auto}
   .m-group+.m-group{margin-top:6px}
   .acct-order-hint{margin:-4px 0 4px}
+  .acc-type-note{margin-top:2px;padding:9px 11px;border-radius:10px;background:var(--fill);font-size:12.5px;line-height:1.5;color:var(--quiet);word-break:keep-all}
+  .acc-type-note.warn{background:rgb(190 53 41 / .10);color:var(--down)}
   .m-group-label{display:flex;align-items:center;gap:8px;padding:8px 0 2px;font-size:12px;font-weight:700;color:var(--quiet);letter-spacing:.02em}
   .m-group-label::after{content:"";flex:1;height:1px;background:var(--fill)}
   .m-item{position:relative;border-radius:14px}
@@ -1307,7 +1309,7 @@
     $('#screen-manage').innerHTML='<div class="manage-grid">'+
       '<section class="card span2">'+
         '<div class="card-head"><h2 class="sec-title">계좌 관리</h2><button type="button" class="btn sm" data-act="add-account">'+gx('plus')+' 계좌 추가</button></div>'+
-        '<p class="cap acct-order-hint">손잡이를 끌어서 통장·카드 순서를 바꿀 수 있어요.</p>'+
+        '<p class="cap acct-order-hint">손잡이를 끌어서 순서를, 연필을 눌러 이름·분류를 바꿀 수 있어요.</p>'+
         acctRows+
       '</section>'+
       '<section class="card">'+
@@ -1574,9 +1576,34 @@
   function openAccountForm(id){
     var a=id ? acctById(id) : null;
     if(id && !a) return;
-    accDraft = a ? { id:a.id, name:a.name, type:a.type, initialRaw:Number(a.initialBalance)||0, payAccountId:a.payAccountId||'' }
-                 : { id:null, name:'', type:'bank', initialRaw:0, payAccountId:'' };
+    accDraft = a ? { id:a.id, name:a.name, type:a.type, origType:a.type, initialRaw:Number(a.initialBalance)||0, payAccountId:a.payAccountId||'' }
+                 : { id:null, name:'', type:'bank', origType:'bank', initialRaw:0, payAccountId:'' };
     renderAccountForm();
+  }
+  /* 받침 유무에 맞춰 ‘저축’으로 / ‘신용카드’로 */
+  function withJosa(label, withRo){
+    var s=String(label||''), code=s.slice(-1).charCodeAt(0);
+    var batchim=(code>=0xAC00 && code<=0xD7A3) ? ((code-0xAC00)%28!==0) : false;
+    return '‘'+esc(s)+'’'+(withRo ? (batchim?'으로':'로') : '');
+  }
+  /* 계좌 수정 시 유형(분류)을 바꾸면 무엇이 달라지는지 짧게 안내 */
+  function accTypeNoteHTML(){
+    var d=accDraft; if(!d || !d.id) return '';
+    var from=TYPE_META[d.origType]||TYPE_META.bank, to=TYPE_META[d.type]||TYPE_META.bank;
+    if(d.origType===d.type){
+      return '<p class="cap acc-type-note" id="accTypeNote">분류를 바꾸면 계좌가 그 묶음으로 옮겨지고, 거래 내역은 그대로 남아요.</p>';
+    }
+    var wasLiab=!!LIAB[d.origType], nowLiab=!!LIAB[d.type];
+    var lines=['‘'+esc(from.label)+'’ → '+withJosa(to.label, true)+' 바꿔요.'];
+    if(wasLiab!==nowLiab){
+      lines.push(nowLiab ? '자산이 부채로 계산돼 지금 잔액이 부채로 잡히고, 총자산·부채·순자산이 다시 계산돼요.' : '부채가 자산으로 계산돼 지금 금액이 자산으로 잡히고, 총자산·부채·순자산이 다시 계산돼요.');
+    }
+    if(d.origType==='card') lines.push('신용카드 결제계좌 연결은 해제돼요.');
+    if(nowLiab){
+      var linked=accounts.filter(function(o){ return o.id!==d.id && o.payAccountId===d.id; });
+      if(linked.length) lines.push('‘'+esc(linked[0].name)+'’의 결제계좌 연결도 해제돼요.');
+    }
+    return '<p class="acc-type-note'+(wasLiab!==nowLiab?' warn':'')+'" id="accTypeNote" role="status">'+lines.join(' ')+'</p>';
   }
   function renderAccountForm(){
     var d=accDraft; if(!d) return;
@@ -1588,7 +1615,7 @@
     if(d.payAccountId && !payOpts.some(function(a){ return a.id===d.payAccountId; })) d.payAccountId='';
     var html='<div class="sheet-head"><h2 class="sheet-title">'+(isEdit?'계좌 수정':'계좌 추가')+'</h2><button type="button" class="icon-btn plain" data-act="close-sheet" aria-label="닫기">'+gx('x')+'</button></div>'+
       '<div class="field"><label for="afName">계좌 이름</label><input class="input" id="afName" type="text" maxlength="20" autocomplete="off" placeholder="예: 주거래 통장" data-af="name" value="'+esc(d.name)+'"></div>'+
-      '<div class="field"><label for="afType">유형</label><select class="select" id="afType" data-af="type">'+typeOpts+'</select></div>'+
+      '<div class="field"><label for="afType">유형</label><select class="select" id="afType" data-af="type">'+typeOpts+'</select>'+accTypeNoteHTML()+'</div>'+
       '<div class="field"><label for="afInit">'+(isLiab({type:d.type})?'현재 부채 (초기값)':'초기 잔액')+'</label>'+
       '<input class="input" id="afInit" type="text" inputmode="numeric" autocomplete="off" data-af="initial" value="'+(d.initialRaw?nf.format(d.initialRaw):'0')+'">'+
       '<p class="cap">여기에 적은 값에서 거래가 더해지거나 빠져요.</p></div>';
@@ -1600,7 +1627,10 @@
     html += '<p class="form-error" id="accError" role="alert"></p>'+
       '<div class="sheet-actions"><button type="button" class="btn primary block" data-act="save-account">'+(isEdit?'저장':'계좌 추가')+'</button>'+
       (isEdit?'<button type="button" class="btn ghost-danger block" data-act="delete-account">이 계좌 삭제</button>':'')+'</div>';
+    /* 유형을 바꿀 때 시트를 다시 그리므로, 보던 스크롤 위치는 그대로 둔다 */
+    var keepScroll=(sheetBackdrop.hidden || !isEdit) ? 0 : sheet.scrollTop;
     showSheet(html);
+    if(keepScroll) sheet.scrollTop=keepScroll;
   }
   function saveAccount(){
     var d=accDraft; if(!d) return;
@@ -1610,10 +1640,19 @@
     var initial=Number(d.initialRaw)||0;
     if(d.id){
       var a=acctById(d.id); if(!a) return;
+      var prevType=a.type;
+      var typeChanged=prevType!==d.type;
       a.name=name; a.type=d.type; a.initialBalance=initial;
       if(d.type==='card' && d.payAccountId) a.payAccountId=d.payAccountId; else delete a.payAccountId;
+      /* 이 계좌를 결제계좌로 쓰던 카드는 자산 계좌만 가리킬 수 있으므로, 부채·카드로 바뀌면 연결을 푼다 */
+      if(typeChanged && isLiab(a)){
+        accounts.forEach(function(o){ if(o.id!==a.id && o.payAccountId===a.id) delete o.payAccountId; });
+      }
+      /* 목록 순서를 분류 묶음 순서로 정리해 두면 기기·백업 간에도 순서가 같아진다 */
+      if(typeChanged) accounts=acctGroupOrder();
       save('cl_accounts', accounts);
-      closeSheet(); renderAll(); toast('계좌를 수정했어요');
+      closeSheet(); renderAll();
+      toast(typeChanged ? '분류를 '+withJosa((TYPE_META[d.type]||{}).label||d.type, true)+' 바꿨어요' : '계좌를 수정했어요');
     } else {
       var acc={ id:newId('acc_'), name:name, type:d.type, initialBalance:initial };
       if(d.type==='card' && d.payAccountId) acc.payAccountId=d.payAccountId;
