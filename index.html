@@ -614,7 +614,7 @@
   'use strict';
 
   /* ══════════════ 기본 상수 ══════════════ */
-  var APP_VERSION = 'cl-v11';
+  var APP_VERSION = 'cl-v12';
   var TITLES = { home:'자산', tx:'내역', stats:'통계', manage:'관리' };
   var NAV = [
     { id:'home', label:'자산', icon:'wallet' },
@@ -1484,7 +1484,7 @@
       '<section class="card">'+
         '<div class="card-head"><h2 class="sec-title">기기 잠금</h2></div>'+
         '<div class="sync-row"><span class="sync-dot"></span><span class="sync-text">기기 저장</span></div>'+
-        '<p class="cap" style="margin-top:8px">PIN으로 잠그고, 같은 PIN을 넣은 다른 기기와 계좌·거래를 자동으로 맞춰요. 이 기기에서는 한 번 풀면 기억해요.</p>'+
+        '<p class="cap" style="margin-top:8px">PIN으로 잠그고, 같은 PIN을 넣은 다른 기기와 계좌·거래를 자동으로 맞춰요. 앱을 새로 열 때마다 PIN 4자리를 물어봐요.</p>'+
         '<div class="btn-row">'+
           '<button type="button" class="btn sm" data-act="lock-now">'+gx('lock')+' 지금 잠그기</button>'+
           '<button type="button" class="btn sm ghost-danger" data-act="device-logout">이 기기 로그아웃(잠금 재요청)</button>'+
@@ -2154,6 +2154,17 @@
   var PIN_SALT='chopiledger-v1:';
   var PIN_VERIFY_HASH='ebf951c6c277e75bc8cc837067fbaded1f90d436304f018e93778076dda36ddd';
   function isRoomKey(v){ return typeof v==='string' && /^[0-9a-f]{32}$/.test(v); }
+  /* 잠금 해제 기억은 sessionStorage에만 둔다 — 탭/PWA 앱을 닫았다 새로 열면 세션이 새로 시작돼 PIN을 다시 묻는다.
+     동기화 열쇠(PWA_STORE)는 기존처럼 localStorage에 남긴다. */
+  function isUnlockedThisSession(){ try{ return sessionStorage.getItem(PWA_UNLOCK)==='1'; }catch(e){ return false; } }
+  function markUnlocked(){
+    try{ sessionStorage.setItem(PWA_UNLOCK, '1'); }catch(e){}
+    try{ localStorage.removeItem(PWA_UNLOCK); }catch(e){}
+  }
+  function clearUnlock(){
+    try{ sessionStorage.removeItem(PWA_UNLOCK); }catch(e){}
+    try{ localStorage.removeItem(PWA_UNLOCK); }catch(e){}
+  }
 
   /* JS만으로 계산하는 SHA-256 (hex) — crypto.subtle을 쓸 수 없을 때 */
   function sha256Fallback(msg) {
@@ -2260,7 +2271,8 @@
         return sha256hex('verify:' + roomKey).then(function(vh){
           pwaBusy = false;
           if(vh === PIN_VERIFY_HASH){
-            try{ localStorage.setItem(PWA_STORE, roomKey); localStorage.setItem(PWA_UNLOCK, '1'); }catch(e){}
+            try{ localStorage.setItem(PWA_STORE, roomKey); }catch(e){}
+            markUnlocked();
             pwaRoom = roomKey;
             setTimeout(function(){ hideLock(); startSync(roomKey); }, 120);
           } else {
@@ -2280,18 +2292,19 @@
 
   function lockNow(){
     stopSync();
-    try{ localStorage.removeItem(PWA_UNLOCK); }catch(e){}
+    clearUnlock();
     showLock();
     toast('잠갔어요');
   }
   function startDeviceLogout(){
     showConfirm({
       title:'이 기기를 로그아웃할까요?',
-      message:'이 기기에 저장된 동기화 열쇠와 잠금 해제 기억을 지워요. 다음에 열 때 PIN을 다시 물어봐요. 기기의 가계부 내용은 그대로 남아요.',
+      message:'이 기기에 저장된 동기화 열쇠와 잠금 해제 상태를 지워요. 다음에 열 때 PIN을 다시 물어봐요. 기기의 가계부 내용은 그대로 남아요.',
       confirmLabel:'로그아웃', danger:true,
       onConfirm:function(){
         stopSync();
-        try{ localStorage.removeItem(PWA_STORE); localStorage.removeItem(PWA_UNLOCK); }catch(e){}
+        try{ localStorage.removeItem(PWA_STORE); }catch(e){}
+        clearUnlock();
         pwaRoom=null;
         showLock();
         toast('이 기기를 로그아웃했어요');
@@ -2299,12 +2312,14 @@
     });
   }
   function initLock(){
-    var saved=null, flag=null;
-    try{ saved=localStorage.getItem(PWA_STORE); flag=localStorage.getItem(PWA_UNLOCK); }catch(e){}
-    if(isRoomKey(saved) && flag==='1'){
+    var saved=null;
+    /* 예전 버전이 localStorage에 남긴 잠금 해제 표시(cl_pwa_unlocked)는 시작할 때 한 번 지운다 */
+    try{ localStorage.removeItem(PWA_UNLOCK); }catch(e){}
+    try{ saved=localStorage.getItem(PWA_STORE); }catch(e){}
+    if(isRoomKey(saved) && isUnlockedThisSession()){
       sha256hex('verify:' + saved).then(function(vh){
         if(vh === PIN_VERIFY_HASH){ pwaRoom=saved; hideLock(); startSync(saved); }
-        else { try{ localStorage.removeItem(PWA_STORE); localStorage.removeItem(PWA_UNLOCK); }catch(e){} showLock(); }
+        else { try{ localStorage.removeItem(PWA_STORE); }catch(e){} clearUnlock(); showLock(); }
       }).catch(function(){ showLock(); });
     } else {
       showLock();
